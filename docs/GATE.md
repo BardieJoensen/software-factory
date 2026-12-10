@@ -1,0 +1,40 @@
+# Gate
+
+**Gate command:** `scripts/gate.sh`
+
+One entry point runs every tier this machine can run. A missing prerequisite (`uv`, `git`, Docker) exits non-zero and never skips a stage, because a skipped stage in a green run looks exactly like a pass.
+
+## Tiers
+
+| Tier | Where / when | Catches | Blind to | Runtime |
+|---|---|---|---|---|
+| 1 static | pre-commit hook, CI | Lint and format errors; unit-test failures in the runner and the lab; workflow JSON that is invalid, carries a credential value, uses a label that is not a state, or sets `Approved` anywhere but the answered-question path; secrets in tracked files | Whether the parts work together | ~15 s |
+| 2 runner | `gate.sh`, CI | The runner against a local bare git remote and the fake agent: wrong branch name, no push, a second task accepted while one runs, the 30-minute limit not enforced, a wrong verdict for done, question, stuck or timeout, a task from a non-owner accepted | n8n; the real agent | ~20 s |
+| 3 loop | `gate.sh`, CI | The workflow JSON in a disposable n8n against the fake GitHub, fake Ollama and the runner: a task that does not move through the states in the right order, a comment or pull request that is missing, a non-owner issue acted on | The live n8n's credentials and schedule; the real model's output; the real agent | ~90 s |
+
+Not in the gate, run by hand and recorded:
+
+- `scripts/eval-prompt.sh`: the AI-step prompt against the real models on a fixed set of rough tasks, with success criteria. Needs Ollama, takes minutes.
+- Real tasks through the live factory. They are the evidence for the evaluation, logged in `docs/EVALUATION.md`.
+
+## Known-bad inputs (the gate must reject these)
+
+| Defect | Injected how | Must fail at |
+|---|---|---|
+| A workflow sets a label that is not a state | mutate a label name in a workflow JSON | tier 1 |
+| A workflow carries a token | add a credential value to a workflow JSON | tier 1 |
+| The agent says done but changed nothing | fake agent in `no-change` mode | tier 2 (must report stuck) |
+| The agent never stops | fake agent in `hang` mode with a short limit | tier 2 (must report stuck) |
+| The agent makes the tests pass by editing them | fake agent in `edit-tests` mode | tier 2 (must report flagged), from S06 |
+| A stranger's issue is picked up | fake GitHub serves an `Ideas` issue from another login | tier 3 |
+| A workflow skips a state | mutate `refine` to label `Approved` directly | tier 1 and tier 3 |
+
+`scripts/gate-selftest.sh` injects each defect into a scratch copy and requires the gate to fail. When a real defect gets past the gate, add it here as a new row.
+
+## Known blind spots
+
+- The live n8n is not the tested n8n: credentials, the schedule and the hand import are checked only by running a real task. Each slice that changes a workflow ends with one.
+- The fake GitHub answers the way this project expects GitHub to answer. A wrong expectation passes the gate and fails live. Real tasks catch it.
+- The quality of the AI step's output. `scripts/eval-prompt.sh` catches regressions against its criteria; whether a specification is good is the developer's call at `Ready for approval`.
+- The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.
+- The sandbox's network rule is tested from inside the container in S07; a misconfigured host firewall is not.
