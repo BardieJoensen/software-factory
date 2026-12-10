@@ -1,0 +1,12 @@
+[
+  {"name": "Ideas", "color": "FDE7C8", "set_by": "you", "description": "A rough task, written by you"},
+  {"name": "Refining", "color": "E9DDFB", "set_by": "n8n", "description": "The AI step is rewriting the task into a specification"},
+  {"name": "Ready for approval", "color": "FDE7C8", "set_by": "n8n", "description": "Read the specification: comment to discuss it, or approve"},
+  {"name": "Approved", "color": "FCE1E8", "set_by": "you", "description": "Approved by you; waits until the factory has room"},
+  {"name": "Building", "color": "E9DDFB", "set_by": "n8n", "description": "The coding agent works on branch issue-N"},
+  {"name": "Waiting for you", "color": "FDE7C8", "set_by": "n8n", "description": "The agent asked a question; answer in a comment"},
+  {"name": "Stuck", "color": "FDE7C8", "set_by": "n8n", "description": "The agent failed or ran over 30 minutes; retry or drop"},
+  {"name": "Your QA", "color": "FDE7C8", "set_by": "n8n", "description": "A pull request is ready for your review"},
+  {"name": "Done", "color": "FCE1E8", "set_by": "n8n", "description": "Merged, or closed"},
+  {"name": "Flagged", "color": "D93F0B", "set_by": "n8n", "description": "The pull request changes existing tests or .github/"}
+]

@@ -1,0 +1,21 @@
+name: gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Gate, all tiers
+        run: scripts/gate.sh
+      - name: The gate rejects known-bad inputs
+        run: scripts/gate-selftest.sh

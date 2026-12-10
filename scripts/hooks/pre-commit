@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Tier 1 on every commit. Enable once per clone: git config core.hooksPath scripts/hooks
+exec "$(git rev-parse --show-toplevel)/scripts/gate.sh" 1

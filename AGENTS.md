@@ -9,9 +9,11 @@ This project is built with buildloop. Start from the docs, not the code:
 - `docs/DECISIONS.md`: why things are the way they are. Append to it; don't rewrite it.
 
 ## Commands
-- gate: `scripts/gate.sh` (all tiers), `scripts/gate.sh 1` (static tier only)
+- gate: `scripts/gate.sh` (all tiers), `scripts/gate.sh 1` (static tier only), `scripts/gate-selftest.sh` (the gate rejects known-bad input)
+- once per clone: `git config core.hooksPath scripts/hooks`
 - tests: `uv run pytest`
 - lint: `uv run ruff check . && uv run ruff format --check .`
+- labels: `scripts/labels.sh` creates or updates the state labels on GitHub from `factory/labels.json`
 
 ## Conventions
 - A task from the factory (an issue, on branch `issue-N`) changes only what its specification names. Lab tasks stay inside `lab/`.

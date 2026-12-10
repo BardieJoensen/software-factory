@@ -4,11 +4,12 @@ Vertical slices, riskiest first. Each criterion names the check that proves it. 
 
 ## Now
 - [ ] S01 — walking skeleton: an `Ideas` issue on a fake GitHub reaches `Ready for approval` through the real `refine` workflow in a disposable n8n, with a stub AI answer [xreview]
-  - `scripts/gate.sh` runs every tier and exits non-zero on a missing prerequisite
-  - `scripts/gate-selftest.sh` proves the gate rejects each known-bad input in GATE.md that applies so far
-  - tier 3: the fake GitHub's log shows `Ideas` → `Refining` → `Ready for approval` and one comment; a stranger's issue is untouched
-  - the runner answers `GET /health`; the state labels exist on GitHub (`scripts/labels.sh`, idempotent)
-  - the gate runs on pre-commit (tier 1) and in CI (all tiers)
+  - `scripts/gate.sh` runs tiers 1–3 and exits 2 on a missing prerequisite → self-test case "Docker is missing"
+  - `scripts/gate-selftest.sh` rejects every case in `scripts/gate_selftest.py` (unknown label, token, skipped state at tier 1 and tier 3, stranger's issue)
+  - tier 3, `tests/loop/test_refine.py`: label history is `Refining` then `Ready for approval` with one comment; a stranger's issue, a closed issue, a pull request and an `Approved` issue are untouched
+  - tier 2, `tests/runner/test_health.py`: the runner process answers `GET /health`
+  - `scripts/labels.sh` run twice leaves the ten labels of `factory/labels.json` on GitHub (checked by hand with `gh label list`)
+  - tier 1 runs from `scripts/hooks/pre-commit`; `.github/workflows/gate.yml` runs the gate and the self-test, and the run on `main` is green
 
 ## Next
 - [ ] S02 — basic A, refine: the developer writes a rough idea and gets back a specification in the fixed template, with at most three questions

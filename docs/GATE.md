@@ -12,6 +12,8 @@ One entry point runs every tier this machine can run. A missing prerequisite (`u
 | 2 runner | `gate.sh`, CI | The runner against a local bare git remote and the fake agent: wrong branch name, no push, a second task accepted while one runs, the 30-minute limit not enforced, a wrong verdict for done, question, stuck or timeout, a task from a non-owner accepted | n8n; the real agent | ~20 s |
 | 3 loop | `gate.sh`, CI | The workflow JSON in a disposable n8n against the fake GitHub, fake Ollama and the runner: a task that does not move through the states in the right order, a comment or pull request that is missing, a non-owner issue acted on | The live n8n's credentials and schedule; the real model's output; the real agent | ~90 s |
 
+How tier 3 runs: one Docker volume and one `n8nio/n8n:2.46.4` container per command (`import:credentials`, `import:workflow`, `execute`). The container shares the host's network, so the fakes listen on loopback only and no firewall rule is needed. `execute` starts a workflow from its manual trigger; the schedule trigger is not exercised. The GitHub credential's server field points the real GitHub node at the fake.
+
 Not in the gate, run by hand and recorded:
 
 - `scripts/eval-prompt.sh`: the AI-step prompt against the real models on a fixed set of rough tasks, with success criteria. Needs Ollama, takes minutes.
@@ -33,7 +35,7 @@ Not in the gate, run by hand and recorded:
 
 ## Known blind spots
 
-- The live n8n is not the tested n8n: credentials, the schedule and the hand import are checked only by running a real task. Each slice that changes a workflow ends with one.
+- The live n8n is not the tested n8n: credentials, the schedule trigger, the hand import and the route from the n8n container to the runner (the laptop's firewall sits in between) are checked only by running a real task. Each slice that changes a workflow ends with one.
 - The fake GitHub answers the way this project expects GitHub to answer. A wrong expectation passes the gate and fails live. Real tasks catch it.
 - The quality of the AI step's output. `scripts/eval-prompt.sh` catches regressions against its criteria; whether a specification is good is the developer's call at `Ready for approval`.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.

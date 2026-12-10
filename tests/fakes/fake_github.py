@@ -1,0 +1,150 @@
+"""A fake GitHub REST API for the gate.
+
+It implements only the calls the factory's workflows make, keeps everything in
+memory, and records every change so a test can assert what the factory did.
+Endpoints under `/_` are for the tests and do not exist on the real GitHub.
+
+Run it: `python -m tests.fakes.fake_github --port 8901`
+"""
+
+import argparse
+from typing import Any
+
+from flask import Flask, Response, jsonify, request
+
+app = Flask(__name__)
+
+# number -> issue, in the shape GitHub returns
+ISSUES: dict[int, dict[str, Any]] = {}
+# number -> comments
+COMMENTS: dict[int, list[dict[str, Any]]] = {}
+# every write, in order: {"issue": n, "action": "labels" | "comment", ...}
+LOG: list[dict[str, Any]] = []
+# the login the token belongs to; comments are written as this user
+TOKEN_USER = {"login": "nobody"}
+
+
+def _label(name: str) -> dict[str, str]:
+    return {"name": name}
+
+
+def _issue(raw: dict[str, Any]) -> dict[str, Any]:
+    issue = {
+        "number": raw["number"],
+        "title": raw.get("title", f"Issue {raw['number']}"),
+        "body": raw.get("body", ""),
+        "state": raw.get("state", "open"),
+        "user": {"login": raw["author"]},
+        "labels": [_label(name) for name in raw.get("labels", [])],
+    }
+    if raw.get("pull_request"):
+        # The real issues endpoint also lists pull requests, marked with this key.
+        issue["pull_request"] = {"url": "https://example.invalid/pull"}
+    return issue
+
+
+@app.before_request
+def require_token() -> Response | None:
+    if request.path.startswith("/_"):
+        return None
+    if not request.headers.get("Authorization"):
+        return Response('{"message": "Requires authentication"}', 401, mimetype="application/json")
+    return None
+
+
+@app.get("/repos/<owner>/<repo>/issues")
+def list_issues(owner: str, repo: str) -> Response:
+    wanted = [name for name in request.args.get("labels", "").split(",") if name]
+    state = request.args.get("state", "open")
+    found = []
+    for issue in ISSUES.values():
+        names = {label["name"] for label in issue["labels"]}
+        if state != "all" and issue["state"] != state:
+            continue
+        if all(name in names for name in wanted):
+            found.append(issue)
+    return jsonify(found)
+
+
+@app.get("/repos/<owner>/<repo>/issues/<int:number>")
+def get_issue(owner: str, repo: str, number: int) -> Response:
+    if number not in ISSUES:
+        return Response('{"message": "Not Found"}', 404, mimetype="application/json")
+    return jsonify(ISSUES[number])
+
+
+@app.patch("/repos/<owner>/<repo>/issues/<int:number>")
+def edit_issue(owner: str, repo: str, number: int) -> Response:
+    if number not in ISSUES:
+        return Response('{"message": "Not Found"}', 404, mimetype="application/json")
+    body = request.get_json(force=True)
+    issue = ISSUES[number]
+    if "labels" in body:
+        # As on GitHub, a PATCH with labels replaces the whole list.
+        issue["labels"] = [_label(name) for name in body["labels"]]
+        LOG.append({"issue": number, "action": "labels", "labels": list(body["labels"])})
+    if "state" in body:
+        issue["state"] = body["state"]
+        LOG.append({"issue": number, "action": "state", "state": body["state"]})
+    return jsonify(issue)
+
+
+@app.get("/repos/<owner>/<repo>/issues/<int:number>/comments")
+def list_comments(owner: str, repo: str, number: int) -> Response:
+    return jsonify(COMMENTS.get(number, []))
+
+
+@app.post("/repos/<owner>/<repo>/issues/<int:number>/comments")
+def create_comment(owner: str, repo: str, number: int) -> Response:
+    if number not in ISSUES:
+        return Response('{"message": "Not Found"}', 404, mimetype="application/json")
+    body = request.get_json(force=True)
+    comments = COMMENTS.setdefault(number, [])
+    comment = {
+        "id": number * 1000 + len(comments) + 1,
+        "body": body["body"],
+        "user": dict(TOKEN_USER),
+    }
+    comments.append(comment)
+    LOG.append({"issue": number, "action": "comment", "body": body["body"]})
+    return jsonify(comment), 201
+
+
+@app.post("/_seed")
+def seed() -> Response:
+    """Replace all state. Body: {"token_user": login, "issues": [...], "comments": {n: [...]}}."""
+    body = request.get_json(force=True)
+    ISSUES.clear()
+    COMMENTS.clear()
+    LOG.clear()
+    TOKEN_USER["login"] = body["token_user"]
+    for raw in body.get("issues", []):
+        ISSUES[raw["number"]] = _issue(raw)
+    for number, comments in body.get("comments", {}).items():
+        COMMENTS[int(number)] = [
+            {"id": int(number) * 1000 + i + 1, "body": c["body"], "user": {"login": c["author"]}}
+            for i, c in enumerate(comments)
+        ]
+    return jsonify({"issues": len(ISSUES)})
+
+
+@app.get("/_state")
+def state() -> Response:
+    return jsonify({"issues": ISSUES, "comments": COMMENTS, "log": LOG})
+
+
+@app.get("/_health")
+def health() -> Response:
+    return jsonify({"status": "ok"})
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, required=True)
+    args = parser.parse_args()
+    app.run(host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

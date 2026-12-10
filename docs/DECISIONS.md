@@ -43,3 +43,18 @@ The per-slice notes on how to explain each part are study material, kept in the 
 
 ## D014 — 2026-12-10 — `AGENTS.md` is tracked in this repository [auto]
 The developer's machine-wide ignore file leaves agent instruction files out of repositories by default. Here the file is part of the factory: the coding agent works in a fresh checkout and reads its rules from it, so it is force-added, with `CLAUDE.md` as a symlink to it.
+
+## D015 — 2026-12-10 — The gate's n8n shares the host network [auto]
+The laptop's firewall (ufw, default deny on input) drops traffic from a Docker bridge network to the host, so a container could not reach a fake running on the laptop. The gate's n8n therefore runs with `--network host` and `host.docker.internal` mapped to loopback: the fakes listen on 127.0.0.1 only, nothing is published, and the gate needs no firewall change or sudo on any machine. It is safe because the gate only runs n8n's command-line commands, never the server. Chosen over running the fakes in containers, which would also have put the runner in a container.
+
+## D016 — 2026-12-10 — Every workflow has a schedule trigger and a manual trigger [auto]
+The schedule trigger is how the factory runs. The manual trigger is how `n8n execute` starts a workflow in the gate (it cannot start from a schedule trigger), and it lets the developer run one step on demand in a demo. The lint requires both.
+
+## D017 — 2026-12-10 — Factory comments carry a hidden marker [auto]
+n8n uses the developer's token, so the factory's comments have the developer's login. A comment written by the factory starts with an HTML comment such as `<!-- factory:refine -->`, so later workflows can tell the developer's own comments from the factory's. The marker is not a security boundary: only the owner's comments count in any case.
+
+## D018 — 2026-12-10 — A state change replaces the issue's labels [auto]
+The GitHub node's issue edit sends the whole label list, so setting a state sets exactly one label. An issue cannot be in two states, and labels that are not states do not survive a state change. Revisit if other labels on issues become useful.
+
+## D019 — 2026-12-10 — The live n8n needs one firewall rule to reach the runner [auto]
+Follows from D015's finding. For basic B the developer adds one ufw rule that lets n8n's Docker network reach the runner's port and nothing else. The runner then listens on that network's gateway address, not on all interfaces, and requires a shared secret. Chosen over putting the runner in a container, which would need the Docker socket to start the agent's container.
