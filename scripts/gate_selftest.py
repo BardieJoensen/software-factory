@@ -125,6 +125,13 @@ def model_failure_goes_nowhere(scratch: Path) -> None:
     edit_workflow(scratch, change)
 
 
+def model_thinks_first(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        del node(workflow, "Model: gemma4 on the server")["parameters"]["options"]["think"]
+
+    edit_workflow(scratch, change)
+
+
 def nothing(scratch: Path) -> None:
     pass
 
@@ -227,6 +234,12 @@ CASES = [
         model_failure_goes_nowhere,
         "3",
         "was left in [['Refining']], not handed back",
+    ),
+    Case(
+        "the model may spend its answer's token budget on thinking (loop)",
+        model_thinks_first,
+        "3",
+        "the model is not told to answer without thinking first",
     ),
     Case(
         "Docker is missing",

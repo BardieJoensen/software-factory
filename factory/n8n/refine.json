@@ -361,6 +361,7 @@
       "parameters": {
         "model": "gemma4:26b",
         "options": {
+          "think": false,
           "temperature": 0.2,
           "numCtx": 8192,
           "numPredict": 1500,
@@ -386,6 +387,7 @@
       "parameters": {
         "model": "llama3.1:8b",
         "options": {
+          "think": false,
           "temperature": 0.2,
           "numCtx": 4096,
           "numPredict": 1500,

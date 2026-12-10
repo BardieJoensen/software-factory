@@ -138,6 +138,10 @@ def test_the_model_gets_the_prompt_files_and_the_rough_task(runs: TwoRuns) -> No
     expected = embed.user_message("Empty dump", "The dump has 0 bytes. {Braces} stay.")
     assert request["user"] == expected, "the user message is not the rough task in the template"
     assert request["format"] == "json"
+    # A model that thinks first spends the answer's token budget on thinking (found by the
+    # evaluation: gemma4 returned cut-off JSON for 11 of 13 tasks).
+    assert request["think"] is False, "the model is not told to answer without thinking first"
+    assert request["options"]["num_predict"] > 0, "the answer has no token limit"
 
 
 def test_only_the_owners_open_ideas_are_touched(runs: TwoRuns) -> None:

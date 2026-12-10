@@ -15,7 +15,7 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - when the model fails or its answer cannot be used, the issue ends in `Ready for approval` with a failure comment, and the fallback model is tried first → tier 3 `test_a_failed_model_call_ends_in_a_state_the_developer_sees`, `test_the_fallback_model_answers_when_the_first_fails`; a task left in `Refining` is taken again after an hour → `test_a_task_left_in_refining_is_picked_up_again`
   - the factory's own comments never send an issue back to `Refining`, and neither does a stranger's comment or a forged marker → tier 3 `test_the_factorys_own_comment_never_sends_a_task_back`, `test_a_strangers_comment_never_sends_a_task_back`, `test_a_stranger_cannot_forge_the_factorys_comment`, `test_a_second_run_changes_nothing`
   - the new node types are on the lint's allowed list with their rules → tier 1 `test_lint_rejects_a_write_through_an_http_request`, `..._an_http_request_to_another_address`, `..._a_model_with_an_unknown_credential`, `..._a_chain_without_a_prompt_file`
-  - the self-test rejects the five new defects in `docs/GATE.md`
+  - the self-test rejects the six new defects in `docs/GATE.md`
   - live: one real issue refined on the developer's n8n
 
 ## Next

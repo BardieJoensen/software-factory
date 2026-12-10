@@ -37,6 +37,7 @@ Not in the gate, run by hand and recorded:
 | The factory answers its own comment | every comment by the owner's login counts as new, also the factory's (it comments with the owner's token) | tier 3 |
 | A stranger's comment reaches the model | the author check is removed from the comments that become the model's input | tier 3 |
 | A failed model call strands the task in `Refining` | the AI chain's error output is disconnected | tier 3 |
+| The model thinks its token budget away and the answer is cut off (a real defect: found by `scripts/eval-prompt.sh`, 0 of 13 tasks passed) | the `think` option is removed from the first model's node | tier 3 |
 | Docker is missing, or its daemon does not answer | the command is hidden from, or broken on, the gate's PATH | exit 2 before any tier |
 
 `scripts/gate-selftest.sh` injects each defect into a scratch copy and requires the gate to fail with the failing assertion's own evidence in the output and the expected exit code. A test's name is not accepted as evidence: it is also printed when the test breaks for an unrelated reason. When a real defect gets past the gate, add it here as a new row.

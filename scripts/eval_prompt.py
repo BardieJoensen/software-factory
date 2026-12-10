@@ -56,6 +56,8 @@ def workflow_models() -> dict[str, dict[str, Any]]:
             found["primary" if link["index"] == 0 else "fallback"] = {
                 "model": node["parameters"]["model"],
                 "format": options.pop("format", None),
+                # Ollama takes `think` beside the options, not inside them.
+                "think": options.pop("think", None),
                 "options": {OPTION_NAMES[key]: value for key, value in options.items()},
             }
     return found
@@ -105,7 +107,8 @@ def check(task: dict[str, Any], raw: str) -> tuple[dict[str, Any] | None, list[s
     return spec, broken
 
 
-def ask(url: str, settings: dict[str, Any], task: dict[str, Any]) -> tuple[str, float]:
+def ask(url: str, settings: dict[str, Any], task: dict[str, Any]) -> tuple[str, float, bool]:
+    """The model's answer, the seconds it took, and whether it hit the token limit."""
     body = {
         "model": settings["model"],
         "stream": False,
@@ -125,10 +128,14 @@ def ask(url: str, settings: dict[str, Any], task: dict[str, Any]) -> tuple[str, 
     }
     if settings["format"]:
         body["format"] = settings["format"]
+    if settings["think"] is not None:
+        body["think"] = settings["think"]
     started = time.monotonic()
     response = httpx.post(f"{url.rstrip('/')}/api/chat", json=body, timeout=600)
     response.raise_for_status()
-    return response.json()["message"]["content"], time.monotonic() - started
+    answer = response.json()
+    cut_off = answer.get("done_reason") == "length"
+    return answer["message"]["content"], time.monotonic() - started, cut_off
 
 
 def evaluate(role: str, url: str, settings: dict[str, Any], tasks: list[dict[str, Any]]) -> int:
@@ -139,14 +146,16 @@ def evaluate(role: str, url: str, settings: dict[str, Any], tasks: list[dict[str
         f"# `{embed.REFINE_PROMPT}` on `{model}`",
         "",
         f"Written by `scripts/eval-prompt.sh`. Options as in the workflow: `{settings['options']}`,"
-        f" format `{settings['format']}`.",
+        f" format `{settings['format']}`, think `{settings['think']}`.",
         "",
     ]
     rows, details, passed, seconds = [], [], 0, 0.0
     for task in tasks:
         try:
-            raw, took = ask(url, settings, task)
+            raw, took, cut_off = ask(url, settings, task)
             spec, broken = check(task, raw)
+            if cut_off:
+                broken.insert(0, "the answer was cut off at the token limit")
         except httpx.HTTPError as error:
             # The address is private, so the error text stays out of the report.
             raw, took, spec, broken = "", 0.0, None, [f"no answer ({type(error).__name__})"]

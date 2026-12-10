@@ -18,7 +18,7 @@ app = Flask(__name__)
 
 # {"model": name or None, "text": part of the user message or None, "status": 200, "content": "..."}
 RULES: list[dict[str, Any]] = []
-# every chat request, in order: {"model", "system", "user", "format", "options"}
+# every chat request, in order: {"model", "system", "user", "format", "think", "options"}
 LOG: list[dict[str, Any]] = []
 
 
@@ -41,6 +41,7 @@ def chat() -> Response:
             "system": "\n".join(_text(m["content"]) for m in messages if m["role"] == "system"),
             "user": user,
             "format": body.get("format"),
+            "think": body.get("think"),
             "options": body.get("options", {}),
         }
     )
