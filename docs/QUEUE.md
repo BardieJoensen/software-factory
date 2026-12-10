@@ -16,10 +16,15 @@ Vertical slices, riskiest first. Each criterion names the check that proves it. 
   - the specification template and prompt v1 are files in `factory/prompts/`; tier 1 checks the workflow reads its prompt from them
   - tier 3: an owner comment on a `Ready for approval` issue sends it back through `Refining` with the comment in the model's input
   - `scripts/eval-prompt.sh` passes its criteria on at least 8 rough tasks on `gemma4:26b` and reports the result for `llama3.1:8b`
+  - tier 3: when the model call fails, the issue is not stranded in `Refining`: the next run picks it up again or it ends in a state the developer sees
+  - tier 3: the factory's own comment (marker `<!-- factory:refine -->`) never sends an issue back to `Refining`
+  - tier 1: the model's node types are added to the lint's allowed list together with their rules
   - live: one real issue refined on the developer's n8n
 - [ ] S03 — basic A, the rest of the loop: an approved task becomes `Building`, a pull request on `issue-N` becomes `Your QA`, a merge becomes `Done`
   - tier 3: `start-task` takes one `Approved` task and leaves a second one waiting while one is `Building`
   - tier 3: `track-prs` links a pull request to its issue by branch name and sets `Your QA`, then `Done` on merge or close
+  - tier 3: with several `Approved` tasks, the oldest is taken first (the fake GitHub lists newest first, as GitHub does)
+  - tier 1 runs the lab's own tests once `lab/` has a package
   - live: the first lab task goes through with the agent started by hand
 - [ ] S04 — basic B, the runner: n8n hands over a task and gets back done, question or stuck without the developer [xreview]
   - tier 2: `POST /tasks` answers at once; the work happens on branch `issue-N`; the branch is pushed; `GET /results` returns the verdict
@@ -28,6 +33,7 @@ Vertical slices, riskiest first. Each criterion names the check that proves it. 
 - [ ] S05 — basic B, the loop closes: the factory opens the pull request, posts the agent's question, and starts again when the developer answers
   - tier 3: done → pull request and `Your QA`; question → comment and `Waiting for you`; owner answer → `Approved` and a new run that includes the answer; stuck → `Stuck`
   - tier 1: `Approved` is set by a workflow only on the answered-question path
+  - tier 1: the HTTP Request node is allowed only toward the runner, and the runner's shared secret comes from a credential, never from the JSON
   - live: two lab tasks go through with no hand-started agent
 - [ ] S06 — the runner checks the work itself: no change or failing tests means `Stuck`, and the pull request carries the real test result
   - tier 2: `no-change` and failing-tests fake agents are reported stuck although they say done

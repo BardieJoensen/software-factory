@@ -13,7 +13,20 @@ def test_owner_idea_moves_to_ready_for_approval_with_one_comment(
     n8n.execute(REFINE)
 
     assert github.label_history(1) == [["Refining"], ["Ready for approval"]]
-    assert len(github.comments(1)) == 1
+    # Exactly these writes and no others: the issue is not closed, not commented twice.
+    assert github.actions(1) == ["labels", "comment", "labels"]
+    # The marker is how later workflows tell the factory's comments from the owner's (D017).
+    assert github.comments(1)[0].startswith("<!-- factory:refine -->")
+
+
+def test_several_ideas_are_each_refined_once(github: FakeGitHub, n8n: N8n) -> None:
+    github.seed([issue(1, "Ideas"), issue(2, "Ideas"), issue(7, "Ideas")])
+
+    n8n.execute(REFINE)
+
+    for number in (1, 2, 7):
+        assert github.label_history(number) == [["Refining"], ["Ready for approval"]]
+        assert len(github.comments(number)) == 1, f"issue {number}"
 
 
 def test_only_the_owners_open_ideas_are_touched(github: FakeGitHub, n8n: N8n) -> None:

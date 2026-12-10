@@ -71,9 +71,9 @@ def nothing(scratch: Path) -> None:
     pass
 
 
-def path_without(tool: str, scratch: Path) -> str:
-    """A PATH with every command the real PATH offers, except `tool`."""
-    shadow = scratch.parent / "bin-without"
+def shadow_path(scratch: Path, tool: str, broken: bool) -> str:
+    """A PATH with every command the real PATH offers, where `tool` is missing or always fails."""
+    shadow = scratch.parent / "bin-shadow"
     shadow.mkdir()
     for directory in os.environ["PATH"].split(os.pathsep):
         if not os.path.isdir(directory):
@@ -82,6 +82,10 @@ def path_without(tool: str, scratch: Path) -> str:
             link = shadow / entry.name
             if entry.name != tool and not link.exists() and not link.is_symlink():
                 link.symlink_to(entry.path)
+    if broken:
+        stub = shadow / tool
+        stub.write_text("#!/bin/sh\nexit 1\n")
+        stub.chmod(0o755)
     return str(shadow)
 
 
@@ -90,8 +94,13 @@ class Case:
     name: str
     inject: Callable[[Path], None]
     tier: str
-    expect: str  # text the gate's output must contain
-    without: str | None = None  # a command to hide from the gate
+    # Text the gate's output must contain. It is the failing assertion's own
+    # evidence, not a test name: a test name is also printed when the test
+    # breaks for an unrelated reason, such as Docker being unavailable.
+    expect: str
+    exit_code: int = 1  # what the gate must exit with
+    hide: str | None = None  # a command to remove from the gate's PATH
+    break_tool: str | None = None  # a command that fails every time it is called
 
 
 CASES = [
@@ -117,20 +126,35 @@ CASES = [
         "a workflow skips a state (loop)",
         state_skipped,
         "3",
-        "test_owner_idea_moves_to_ready_for_approval_with_one_comment",
+        "At index 0 diff: ['Approved'] != ['Refining']",
     ),
     Case(
-        "a stranger's issue is picked up",
+        "the owner check is removed (static)",
+        owner_check_removed,
+        "1",
+        "no filter on the owner's login",
+    ),
+    Case(
+        "a stranger's issue is picked up (loop)",
         owner_check_removed,
         "3",
-        "test_only_the_owners_open_ideas_are_touched",
+        "issue 2 was relabelled",
     ),
     Case(
         "Docker is missing",
         nothing,
         "all",
         "missing prerequisite: docker",
-        without="docker",
+        exit_code=2,
+        hide="docker",
+    ),
+    Case(
+        "the Docker daemon does not answer",
+        nothing,
+        "all",
+        "missing prerequisite: a running Docker daemon",
+        exit_code=2,
+        break_tool="docker",
     ),
 ]
 
@@ -164,8 +188,9 @@ def run_case(case: Case) -> str | None:
 
         # Reuse this checkout's environment; the scratch copy has the same dependencies.
         env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(REPO / ".venv")}
-        if case.without:
-            env["PATH"] = path_without(case.without, scratch)
+        tool = case.hide or case.break_tool
+        if tool:
+            env["PATH"] = shadow_path(scratch, tool, broken=case.break_tool is not None)
         result = subprocess.run(
             ["scripts/gate.sh", case.tier], cwd=scratch, env=env, capture_output=True, text=True
         )
@@ -175,6 +200,8 @@ def run_case(case: Case) -> str | None:
         return "the gate passed"
     if case.expect not in output:
         return f"the gate failed, but not at `{case.expect}`:\n{output[-1500:]}"
+    if result.returncode != case.exit_code:
+        return f"the gate exited {result.returncode}, expected {case.exit_code}"
     return None
 
 

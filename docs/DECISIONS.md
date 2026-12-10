@@ -58,3 +58,14 @@ The GitHub node's issue edit sends the whole label list, so setting a state sets
 
 ## D019 — 2026-12-10 — The live n8n needs one firewall rule to reach the runner [auto]
 Follows from D015's finding. For basic B the developer adds one ufw rule that lets n8n's Docker network reach the runner's port and nothing else. The runner then listens on that network's gateway address, not on all interfaces, and requires a shared secret. Chosen over putting the runner in a container, which would need the Docker socket to start the agent's container.
+
+## D020 — 2026-12-10 — The lint works from a closed list of node types [auto]
+Review of S01 showed that rules written for the GitHub node are bypassed by any other node that can make an HTTP call. The lint now fails on a node type that is not on its list, so adding a kind of node means deciding its rules in the same change. Secret detection covers key names in any spelling, header-style name and value pairs, and strings inside lists.
+
+## D021 — 2026-12-10 — The gate self-test demands the assertion's evidence [auto]
+Review of S01 showed that expecting a test's name let any failure of that test count as "defect rejected", including Docker being unavailable. Each case now names the text only the intended assertion prints, and the expected exit code.
+
+## D022 — 2026-12-10 — Review findings from S01 that were not acted on [auto]
+- The pre-commit hook checks the working tree, not the staged snapshot. Kept: the hook is an early warning on the developer's machine, and CI runs the full gate on what was actually committed.
+- The owner check compares the login, not the numeric user id. Kept: a login is readable in the workflow and in a demo, and it only becomes unsafe if the owner renames the account and someone else takes the old name. Revisit if the account is ever renamed.
+- The fake GitHub does not send pagination `Link` headers. Kept for now: it honours `per_page` and `page`, and no workflow handles more than a page of issues. Revisit if a list can exceed 100 items.

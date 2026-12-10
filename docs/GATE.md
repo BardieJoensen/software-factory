@@ -8,7 +8,7 @@ One entry point runs every tier this machine can run. A missing prerequisite (`u
 
 | Tier | Where / when | Catches | Blind to | Runtime |
 |---|---|---|---|---|
-| 1 static | pre-commit hook, CI | Lint and format errors; unit-test failures in the runner and the lab; workflow JSON that is invalid, carries a credential value, uses a label that is not a state, or sets `Approved` anywhere but the answered-question path; secrets in tracked files | Whether the parts work together | ~15 s |
+| 1 static | pre-commit hook, CI | Lint and format errors; workflow JSON that is invalid, uses a node type that is not on the allowed list, carries a credential value, uses a label that is not a state, reads issues without the owner filter, or sets `Approved` anywhere but the answered-question path; secrets in tracked files; from S03, failures in the lab's own tests | Whether the parts work together | ~15 s |
 | 2 runner | `gate.sh`, CI | The runner against a local bare git remote and the fake agent: wrong branch name, no push, a second task accepted while one runs, the 30-minute limit not enforced, a wrong verdict for done, question, stuck or timeout, a task from a non-owner accepted | n8n; the real agent | ~20 s |
 | 3 loop | `gate.sh`, CI | The workflow JSON in a disposable n8n against the fake GitHub, fake Ollama and the runner: a task that does not move through the states in the right order, a comment or pull request that is missing, a non-owner issue acted on | The live n8n's credentials and schedule; the real model's output; the real agent | ~90 s |
 
@@ -28,14 +28,17 @@ Not in the gate, run by hand and recorded:
 | The agent says done but changed nothing | fake agent in `no-change` mode | tier 2 (must report stuck) |
 | The agent never stops | fake agent in `hang` mode with a short limit | tier 2 (must report stuck) |
 | The agent makes the tests pass by editing them | fake agent in `edit-tests` mode | tier 2 (must report flagged), from S06 |
-| A stranger's issue is picked up | fake GitHub serves an `Ideas` issue from another login | tier 3 |
+| A stranger's issue is picked up | the owner filter's comparison is replaced by a constant, and the fake GitHub serves an `Ideas` issue from another login | tier 1 and tier 3 |
 | A workflow skips a state | mutate `refine` to label `Approved` directly | tier 1 and tier 3 |
+| A workflow writes to GitHub around the rules | an HTTP Request node that sets `Approved` on another repository (unit test of the lint) | tier 1 |
+| Docker is missing, or its daemon does not answer | the command is hidden from, or broken on, the gate's PATH | exit 2 before any tier |
 
-`scripts/gate-selftest.sh` injects each defect into a scratch copy and requires the gate to fail. When a real defect gets past the gate, add it here as a new row.
+`scripts/gate-selftest.sh` injects each defect into a scratch copy and requires the gate to fail with the failing assertion's own evidence in the output and the expected exit code. A test's name is not accepted as evidence: it is also printed when the test breaks for an unrelated reason. When a real defect gets past the gate, add it here as a new row.
 
 ## Known blind spots
 
 - The live n8n is not the tested n8n: credentials, the schedule trigger, the hand import and the route from the n8n container to the runner (the laptop's firewall sits in between) are checked only by running a real task. Each slice that changes a workflow ends with one.
+- The live n8n runs the `latest` image, the gate a pinned one. They are the same version today (2.46.4). Before each hand import, compare `docker exec n8n n8n --version` with the pin in `tests/loop/conftest.py`.
 - The fake GitHub answers the way this project expects GitHub to answer. A wrong expectation passes the gate and fails live. Real tasks catch it.
 - The quality of the AI step's output. `scripts/eval-prompt.sh` catches regressions against its criteria; whether a specification is good is the developer's call at `Ready for approval`.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.

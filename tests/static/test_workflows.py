@@ -63,6 +63,63 @@ def test_lint_rejects_a_token_in_the_workflow(refine: dict, tmp_path: Path) -> N
     assert "looks like a token" in problems(with_pattern, tmp_path)
 
 
+def http_request(**parameters: object) -> dict:
+    return {
+        "id": "x",
+        "name": "Call something",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [0, 0],
+        "parameters": parameters,
+    }
+
+
+def test_lint_rejects_a_node_type_that_is_not_on_the_list(refine: dict, tmp_path: Path) -> None:
+    # The way around every GitHub-node rule: approve through a plain HTTP call.
+    refine["nodes"].append(
+        http_request(
+            method="PATCH",
+            url="https://api.github.com/repos/someone-else/other/issues/1",
+            jsonBody='{"labels": ["Approved"]}',
+        )
+    )
+    assert "'n8n-nodes-base.httpRequest' is not on the allowed list" in problems(refine, tmp_path)
+
+
+def test_lint_rejects_a_secret_in_a_header(refine: dict, tmp_path: Path) -> None:
+    headers = {"parameters": [{"name": "X-Runner-Secret", "value": "0f" * 16}]}
+    refine["nodes"].append(http_request(url="http://x", headerParameters=headers))
+    assert "credential value in the workflow" in problems(refine, tmp_path)
+
+
+def test_lint_rejects_secret_keys_in_other_spellings(refine: dict, tmp_path: Path) -> None:
+    for key in ("api_key", "x-api-key", "bearerToken", "clientSecret"):
+        broken = copy.deepcopy(refine)
+        node(broken, "Get open Ideas")["parameters"][key] = "anything"
+        assert "credential value in the workflow" in problems(broken, tmp_path), key
+
+
+def test_lint_allows_a_secret_that_is_an_expression(refine: dict, tmp_path: Path) -> None:
+    node(refine, "Get open Ideas")["parameters"]["apiKey"] = "={{ $credentials.apiKey }}"
+    assert problems(refine, tmp_path) == ""
+
+
+def test_lint_rejects_a_token_inside_a_list(refine: dict, tmp_path: Path) -> None:
+    node(refine, "Stub specification")["parameters"]["notes"] = ["fine", "ghp_" + "a1B2" * 9]
+    assert "looks like a token" in problems(refine, tmp_path)
+
+
+def test_lint_rejects_a_workflow_without_the_owner_filter(refine: dict, tmp_path: Path) -> None:
+    conditions = node(refine, "Only issues written by the owner")["parameters"]["conditions"]
+    conditions["conditions"][0]["leftValue"] = "BardieJoensen"
+    assert "no filter on the owner's login" in problems(refine, tmp_path)
+
+
+def test_lint_rejects_labels_given_as_an_expression(refine: dict, tmp_path: Path) -> None:
+    node(refine, "Label: Refining")["parameters"]["editFields"] = "={{ $json.fields }}"
+    assert "is an expression; labels are literals" in problems(refine, tmp_path)
+
+
 def test_lint_rejects_credential_data_in_a_reference(refine: dict, tmp_path: Path) -> None:
     node(refine, "Get open Ideas")["credentials"]["githubApi"]["data"] = {"server": "x"}
     assert "credential reference carries ['data']" in problems(refine, tmp_path)

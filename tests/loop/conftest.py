@@ -32,9 +32,11 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def wait_for(url: str, seconds: float = 15) -> None:
+def wait_for(url: str, seconds: float = 15, process: subprocess.Popen | None = None) -> None:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
+        if process is not None and process.poll() is not None:
+            raise RuntimeError(f"the process behind {url} exited with {process.returncode}")
         try:
             if httpx.get(url, timeout=1).status_code == 200:
                 return
@@ -64,6 +66,10 @@ class FakeGitHub:
         log = self.state()["log"]
         return [e["body"] for e in log if e["issue"] == number and e["action"] == "comment"]
 
+    def actions(self, number: int) -> list[str]:
+        """Every kind of write the factory made to the issue, in order."""
+        return [e["action"] for e in self.state()["log"] if e["issue"] == number]
+
 
 @pytest.fixture(scope="session")
 def github() -> Iterator[FakeGitHub]:
@@ -76,7 +82,7 @@ def github() -> Iterator[FakeGitHub]:
     )
     try:
         fake = FakeGitHub(port)
-        wait_for(f"{fake.url}/_health")
+        wait_for(f"{fake.url}/_health", process=process)
         yield fake
     finally:
         process.terminate()
@@ -91,19 +97,28 @@ class N8n:
         self.fixtures = fixtures
 
     def run(self, *args: str, timeout: int = 180) -> subprocess.CompletedProcess[str]:
+        name = f"factory-gate-{uuid.uuid4().hex[:12]}"
         command = [
-            "docker", "run", "--rm",
+            "docker", "run", "--rm", "--name", name,
             "--network", "host",
             "--add-host", "host.docker.internal:127.0.0.1",
             "-v", f"{self.volume}:/home/node/.n8n",
             "-v", f"{WORKFLOWS}:/workflows:ro",
             "-v", f"{self.fixtures}:/fixtures:ro",
+            # On the host network n8n's task broker would take the host's port 5679,
+            # and two gates at once would collide. Give every run its own port.
+            "-e", f"N8N_RUNNERS_BROKER_PORT={free_port()}",
             "-e", "N8N_DIAGNOSTICS_ENABLED=false",
             "-e", "N8N_VERSION_NOTIFICATIONS_ENABLED=false",
             "-e", "N8N_TEMPLATES_ENABLED=false",
             N8N_IMAGE, *args,
         ]  # fmt: skip
-        return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        try:
+            return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # The timeout stops the docker client, not the container.
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            raise RuntimeError(f"n8n {' '.join(args)} did not finish in {timeout} s") from None
 
     def execute(self, workflow_id: str) -> subprocess.CompletedProcess[str]:
         """Run a workflow once from its manual trigger. Fails the test if n8n reports an error."""
@@ -131,6 +146,14 @@ def n8n(github: FakeGitHub, tmp_path_factory: pytest.TempPathFactory) -> Iterato
     # The container's user is not the user running the tests (in CI the ids differ).
     fixtures.chmod(0o755)
     (fixtures / "credentials.json").chmod(0o644)
+
+    # Pull outside the per-command timeout, so a slow download is not mistaken for a hang.
+    present = subprocess.run(["docker", "image", "inspect", N8N_IMAGE], capture_output=True)
+    if present.returncode != 0:
+        pulled = subprocess.run(
+            ["docker", "pull", "-q", N8N_IMAGE], capture_output=True, text=True, timeout=900
+        )
+        assert pulled.returncode == 0, f"could not pull {N8N_IMAGE}:\n{pulled.stderr}"
 
     volume = f"factory-gate-{uuid.uuid4().hex[:12]}"
     subprocess.run(["docker", "volume", "create", volume], check=True, capture_output=True)

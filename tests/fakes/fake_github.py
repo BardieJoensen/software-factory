@@ -54,16 +54,21 @@ def require_token() -> Response | None:
 
 @app.get("/repos/<owner>/<repo>/issues")
 def list_issues(owner: str, repo: str) -> Response:
-    wanted = [name for name in request.args.get("labels", "").split(",") if name]
+    # Label names are not case-sensitive on GitHub.
+    wanted = [name.lower() for name in request.args.get("labels", "").split(",") if name]
     state = request.args.get("state", "open")
     found = []
-    for issue in ISSUES.values():
-        names = {label["name"] for label in issue["labels"]}
+    # Newest first, as on GitHub. Issue numbers grow with time.
+    for number in sorted(ISSUES, reverse=True):
+        issue = ISSUES[number]
+        names = {label["name"].lower() for label in issue["labels"]}
         if state != "all" and issue["state"] != state:
             continue
         if all(name in names for name in wanted):
             found.append(issue)
-    return jsonify(found)
+    per_page = min(int(request.args.get("per_page", 30)), 100)
+    page = int(request.args.get("page", 1))
+    return jsonify(found[(page - 1) * per_page : page * per_page])
 
 
 @app.get("/repos/<owner>/<repo>/issues/<int:number>")
@@ -80,6 +85,8 @@ def edit_issue(owner: str, repo: str, number: int) -> Response:
     body = request.get_json(force=True)
     issue = ISSUES[number]
     if "labels" in body:
+        if not all(isinstance(name, str) for name in body["labels"]):
+            return Response('{"message": "Validation Failed"}', 422, mimetype="application/json")
         # As on GitHub, a PATCH with labels replaces the whole list.
         issue["labels"] = [_label(name) for name in body["labels"]]
         LOG.append({"issue": number, "action": "labels", "labels": list(body["labels"])})
