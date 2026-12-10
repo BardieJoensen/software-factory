@@ -25,6 +25,9 @@ GITHUB_CREDENTIAL_NAME = "GitHub (factory)"
 OLLAMA_CREDENTIAL_NAMES = {"Ollama (server)", "Ollama (laptop)"}
 # The only address an HTTP Request node may call, and only to read.
 GITHUB_API = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/"
+# Node settings that let items through a filter that failed.
+FILTER_OVERRIDES = {"onError", "continueOnFail", "alwaysOutputData"}
+HTTP_OPTIONS = {"response": {"response": {"fullResponse": True}}}
 
 # A closed list. A node type that is not here fails the lint, so a new kind of
 # node (a Code node, another model) cannot be added without also deciding which
@@ -104,7 +107,7 @@ def _is_owner_filter(node: dict[str, Any] | None) -> bool:
         return False
     conditions = node.get("parameters", {}).get("conditions", {})
     return conditions.get("combinator") == "and" and any(
-        _squeezed(condition.get("leftValue", "")) == "={{$json.user.login}}"
+        _squeezed(condition.get("leftValue", "")) == "={{$json.user?.login??''}}"
         and condition.get("rightValue") == OWNER
         and condition.get("operator", {}).get("operation") == "equals"
         for condition in conditions.get("conditions", [])
@@ -131,6 +134,14 @@ def _http_problems(node: dict[str, Any]) -> list[str]:
     name = node.get("name", "?")
     parameters = node.get("parameters", {})
     problems = []
+    # A closed list of settings: a proxy, a header or a body is another way out or in.
+    extra = sorted(
+        set(parameters) - {"method", "url", "authentication", "nodeCredentialType", "options"}
+    )
+    if extra or parameters.get("options", {}) not in ({}, HTTP_OPTIONS):
+        problems.append(f"{name}: an HTTP Request node has settings beyond a plain read: {extra}")
+    if ".." in str(parameters.get("url", "")):
+        problems.append(f"{name}: an HTTP Request node may only call {GITHUB_API}")
     if parameters.get("method") != "GET":
         problems.append(f"{name}: an HTTP Request node may only read (method GET)")
     if not str(parameters.get("url", "")).removeprefix("=").startswith(GITHUB_API):
@@ -229,6 +240,11 @@ def lint(path: Path) -> list[str]:
 
     for node in nodes:
         name = node.get("name", "?")
+        # A disabled node passes its input on untouched, so a disabled filter filters nothing.
+        if node.get("disabled"):
+            problems.append(f"{name}: is disabled; remove a node instead of disabling it")
+        if node.get("type") == FILTER_NODE and FILTER_OVERRIDES & set(node):
+            problems.append(f"{name}: a filter must stop the run when it fails, not pass items on")
         if node.get("type") not in ALLOWED_NODE_TYPES:
             problems.append(f"{name}: node type {node.get('type')!r} is not on the allowed list")
         for reference in node.get("credentials", {}).values():

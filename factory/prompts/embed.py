@@ -44,6 +44,10 @@ USER_DEFAULTS = {
 TASK_NODE = "Task for the model"
 
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+# The JavaScript twins of `_items` and `_text`. The model can answer with a list or a
+# number where text was asked for, and both renderings must then write the same thing.
+JS_KEEP = 'v => typeof v === "string" ? v.trim() !== "" : v != null'
+JS_TEXT = 'v => v == null ? "" : typeof v === "string" ? v.trim() : JSON.stringify(v)'
 
 
 def system_prompt(name: str = REFINE_PROMPT) -> str:
@@ -60,8 +64,15 @@ def _spec_template() -> list[str]:
     return (PROMPTS / SPEC_TEMPLATE).read_text().strip().splitlines()
 
 
+def _compact(value: Any) -> str:
+    """A value that is not text, written the way JavaScript's JSON.stringify writes it."""
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
 def _text(value: Any) -> str:
-    return str(value if value is not None else "").strip()
+    if value is None:
+        return ""
+    return value.strip() if isinstance(value, str) else _compact(value)
 
 
 def _items(value: Any, limit: int | None) -> list[str]:
@@ -72,11 +83,10 @@ def _items(value: Any, limit: int | None) -> list[str]:
         values = value
     else:
         values = [value]
-    shown = values if limit is None else values[:limit]
-    return [
-        v if isinstance(v, str) else json.dumps(v, separators=(",", ":"), ensure_ascii=False)
-        for v in shown
-    ]
+    # A blank item would be posted as an empty bullet.
+    kept = [v for v in values if (v.strip() != "" if isinstance(v, str) else v is not None)]
+    shown = kept if limit is None else kept[:limit]
+    return [v if isinstance(v, str) else _compact(v) for v in shown]
 
 
 def user_message(title: str, body: str, previous_spec: str = "", feedback: str = "") -> str:
@@ -149,24 +159,23 @@ def spec_expression() -> str:
             cut = f".slice(0, {limit})" if limit is not None else ""
             item = '(typeof v === "string" ? v : JSON.stringify(v))'
             mapped = (
-                f"[].concat($json.spec.{field} ?? []){cut}"
+                f"[].concat($json.spec.{field} ?? []).filter({JS_KEEP}){cut}"
                 f".map(v => {_concat(line, lambda _f, item=item: item)})"
             )
             segments.append(f"({mapped}.length ? {mapped} : [{_js(EMPTY_LIST)}])")
         else:
-            segments.append(_concat(line, lambda f: f'String($json.spec.{f} ?? "").trim()'))
+            segments.append(_concat(line, lambda f: f"({JS_TEXT})($json.spec.{f})"))
     return "={{ [" + ", ".join(segments) + '].flat().join("\\n") }}'
 
 
-def _targets() -> dict[str, list[tuple[str, list[str | int], str]]]:
+def _targets() -> dict[str, list[tuple[str, list[str | int], Any]]]:
     """Per workflow file: (node name, path inside the node, the value that belongs there)."""
+    # The whole list of messages, so a second message cannot ride along with the file's text.
+    system = {"type": "SystemMessagePromptTemplate", "message": system_prompt()}
     return {
         "refine.json": [
-            (
-                "Write the specification",
-                ["parameters", "messages", "messageValues", 0, "message"],
-                system_prompt(),
-            ),
+            ("Write the specification", ["parameters", "messages"], {"messageValues": [system]}),
+            ("Write the specification", ["parameters", "promptType"], "define"),
             ("Write the specification", ["parameters", "text"], user_expression()),
             (
                 "Specification as a comment",

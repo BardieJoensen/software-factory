@@ -243,7 +243,7 @@ def issue(number: int, label: str, author: str = OWNER, **extra: Any) -> dict[st
     return {"number": number, "labels": [label], "author": author, **extra}
 
 
-def comment(body: str, author: str = OWNER) -> dict[str, str]:
+def comment(body: str, author: str | None = OWNER) -> dict[str, str | None]:
     return {"body": body, "author": author}
 
 

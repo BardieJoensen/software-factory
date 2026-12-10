@@ -11,11 +11,11 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - the specification template and prompt v1 are files in `factory/prompts/`; the workflow carries a generated copy → tier 1 `test_lint_rejects_a_prompt_that_is_not_the_file`, tier 3 `test_the_model_gets_the_prompt_files_and_the_rough_task` and `test_the_comment_is_the_models_answer_in_the_template`
   - an owner comment on a `Ready for approval` issue sends it back through `Refining` with the comment and the previous version in the model's input → tier 3 `test_an_owner_comment_sends_the_task_back_through_refining`
   - at most three questions reach the developer, whatever the model answers → tier 3 `test_at_most_three_questions_reach_the_developer`
-  - `scripts/eval-prompt.sh` passes its rules on at least 8 of the 13 rough tasks on `gemma4:26b` and reports the result for `llama3.1:8b`; the answers are in `factory/prompts/eval/results/`
+  - `scripts/eval-prompt.sh` passes its rules on at least 8 of the 13 rough tasks on `gemma4:26b` and reports the result for `llama3.1:8b`; the answers are in `factory/prompts/eval/results/` (2026-12-10: 10 of 13 and 11 of 13, D033)
   - when the model fails or its answer cannot be used, the issue ends in `Ready for approval` with a failure comment, and the fallback model is tried first → tier 3 `test_a_failed_model_call_ends_in_a_state_the_developer_sees`, `test_the_fallback_model_answers_when_the_first_fails`; a task left in `Refining` is taken again after an hour → `test_a_task_left_in_refining_is_picked_up_again`
   - the factory's own comments never send an issue back to `Refining`, and neither does a stranger's comment or a forged marker → tier 3 `test_the_factorys_own_comment_never_sends_a_task_back`, `test_a_strangers_comment_never_sends_a_task_back`, `test_a_stranger_cannot_forge_the_factorys_comment`, `test_a_second_run_changes_nothing`
   - the new node types are on the lint's allowed list with their rules → tier 1 `test_lint_rejects_a_write_through_an_http_request`, `..._an_http_request_to_another_address`, `..._a_model_with_an_unknown_credential`, `..._a_chain_without_a_prompt_file`
-  - the self-test rejects the six new defects in `docs/GATE.md`
+  - the self-test rejects the seven new defects in `docs/GATE.md`
   - live: one real issue refined on the developer's n8n
 
 ## Next

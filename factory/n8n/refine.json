@@ -90,7 +90,7 @@
           "conditions": [
             {
               "id": "c2000000-0000-4000-8000-000000000001",
-              "leftValue": "={{ $json.user.login }}",
+              "leftValue": "={{ $json.user?.login ?? '' }}",
               "rightValue": "BardieJoensen",
               "operator": {
                 "type": "string",
@@ -229,19 +229,19 @@
               "id": "d2000000-0000-4000-8000-000000000004",
               "name": "previous_spec",
               "type": "string",
-              "value": "={{ $json.body.filter(c => c.user.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:refine -->')).map(c => c.body).pop() ?? '' }}"
+              "value": "={{ $json.body.filter(c => c.user?.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:refine -->')).map(c => c.body).pop() ?? '' }}"
             },
             {
               "id": "d2000000-0000-4000-8000-000000000005",
               "name": "feedback",
               "type": "string",
-              "value": "={{ $json.body.slice($json.body.map(c => c.user.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:refine -->')).lastIndexOf(true) + 1).filter(c => c.user.login === 'BardieJoensen' && !c.body.startsWith('<!-- factory:')).map(c => c.body).join('\\n\\n') }}"
+              "value": "={{ $json.body.slice($json.body.map(c => c.user?.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:refine -->')).lastIndexOf(true) + 1).filter(c => c.user?.login === 'BardieJoensen' && !c.body.startsWith('<!-- factory:')).map(c => c.body).join('\\n\\n') }}"
             },
             {
               "id": "d2000000-0000-4000-8000-000000000006",
               "name": "needs_refining",
               "type": "boolean",
-              "value": "={{ $('Only tasks in a refining state').item.json.labels.some(l => l.name === 'Ideas') || ($('Only tasks in a refining state').item.json.labels.some(l => l.name === 'Ready for approval') && $json.body.slice($json.body.map(c => c.user.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:')).lastIndexOf(true) + 1).some(c => c.user.login === 'BardieJoensen')) || ($('Only tasks in a refining state').item.json.labels.some(l => l.name === 'Refining') && $now.toMillis() - DateTime.fromISO($('Only tasks in a refining state').item.json.updated_at).toMillis() > 3600000) }}"
+              "value": "={{ $('Only tasks in a refining state').item.json.labels.some(l => l.name === 'Ideas') || ($('Only tasks in a refining state').item.json.labels.some(l => l.name === 'Ready for approval') && $json.body.slice($json.body.map(c => c.user?.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:')).lastIndexOf(true) + 1).some(c => c.user?.login === 'BardieJoensen')) || ($('Only tasks in a refining state').item.json.labels.some(l => l.name === 'Refining') && $now.toMillis() - DateTime.fromISO($('Only tasks in a refining state').item.json.updated_at).toMillis() > 3600000) }}"
             }
           ]
         },
@@ -456,7 +456,7 @@
             },
             {
               "id": "c2000000-0000-4000-8000-000000000008",
-              "leftValue": "={{ [].concat($json.spec.acceptance_criteria ?? []).length }}",
+              "leftValue": "={{ [].concat($json.spec.acceptance_criteria ?? []).filter(v => typeof v === 'string' ? v.trim() !== '' : v != null).length }}",
               "rightValue": 0,
               "operator": {
                 "type": "number",
@@ -484,7 +484,7 @@
               "id": "d2000000-0000-4000-8000-000000000008",
               "name": "comment",
               "type": "string",
-              "value": "={{ [\"<!-- factory:refine -->\", \"## Specification: \" + String($json.spec.title ?? \"\").trim(), \"\", \"### What to build\", String($json.spec.what ?? \"\").trim(), \"\", \"### Why\", String($json.spec.why ?? \"\").trim(), \"\", \"### Constraints\", ([].concat($json.spec.constraints ?? []).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.constraints ?? []).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"### Acceptance criteria\", ([].concat($json.spec.acceptance_criteria ?? []).map(v => \"- [ ] \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.acceptance_criteria ?? []).map(v => \"- [ ] \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"### Out of scope\", ([].concat($json.spec.out_of_scope ?? []).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.out_of_scope ?? []).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"### Assumptions\", ([].concat($json.spec.assumptions ?? []).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.assumptions ?? []).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"### Questions for you\", ([].concat($json.spec.questions ?? []).slice(0, 3).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.questions ?? []).slice(0, 3).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"---\", \"Written by the factory's AI step (prompt `refine-v1`). It is advice: comment on this issue to change the specification, and set the label `Approved` when you are happy with it.\"].flat().join(\"\\n\") }}"
+              "value": "={{ [\"<!-- factory:refine -->\", \"## Specification: \" + (v => v == null ? \"\" : typeof v === \"string\" ? v.trim() : JSON.stringify(v))($json.spec.title), \"\", \"### What to build\", (v => v == null ? \"\" : typeof v === \"string\" ? v.trim() : JSON.stringify(v))($json.spec.what), \"\", \"### Why\", (v => v == null ? \"\" : typeof v === \"string\" ? v.trim() : JSON.stringify(v))($json.spec.why), \"\", \"### Constraints\", ([].concat($json.spec.constraints ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.constraints ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"### Acceptance criteria\", ([].concat($json.spec.acceptance_criteria ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).map(v => \"- [ ] \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.acceptance_criteria ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).map(v => \"- [ ] \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"### Out of scope\", ([].concat($json.spec.out_of_scope ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.out_of_scope ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"### Assumptions\", ([].concat($json.spec.assumptions ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.assumptions ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"### Questions for you\", ([].concat($json.spec.questions ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).slice(0, 3).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))).length ? [].concat($json.spec.questions ?? []).filter(v => typeof v === \"string\" ? v.trim() !== \"\" : v != null).slice(0, 3).map(v => \"- \" + (typeof v === \"string\" ? v : JSON.stringify(v))) : [\"None.\"]), \"\", \"---\", \"Written by the factory's AI step (prompt `refine-v1`). It is advice: comment on this issue to change the specification, and set the label `Approved` when you are happy with it.\"].flat().join(\"\\n\") }}"
             }
           ]
         },

@@ -138,7 +138,12 @@ def seed() -> Response:
         ISSUES[raw["number"]] = _issue(raw)
     for number, comments in body.get("comments", {}).items():
         COMMENTS[int(number)] = [
-            {"id": int(number) * 1000 + i + 1, "body": c["body"], "user": {"login": c["author"]}}
+            {
+                "id": int(number) * 1000 + i + 1,
+                "body": c["body"],
+                # GitHub's schema allows a comment without a user.
+                "user": {"login": c["author"]} if c.get("author") else None,
+            }
             for i, c in enumerate(comments)
         ]
     return jsonify({"issues": len(ISSUES)})

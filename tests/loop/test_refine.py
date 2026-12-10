@@ -41,6 +41,16 @@ SPEC = {
     "questions": ["Should the hash list still name the dump?"],
 }
 FIVE_QUESTIONS = {**SPEC, "questions": [f"Question {n}?" for n in range(1, 6)]}
+# A model does not always keep to the types it was asked for.
+ODD_TYPES = {
+    "title": "Odd types",
+    "what": ["Build one thing.", "Then another."],
+    "why": True,
+    "constraints": "One constraint, not in a list.",
+    "acceptance_criteria": ["", None, "Running `x` prints `y`.", {"command": "x", "prints": 1}],
+    "out_of_scope": None,
+    "questions": [3, "  ", "A real question?"],
+}
 OLD_SPEC = "<!-- factory:refine -->\n## Specification: the first version"
 FAILURE = f"{FAILED_MARKER}\n**The AI step could not write a specification for this task.**"
 
@@ -84,10 +94,15 @@ def runs(github: FakeGitHub, ollama: FakeOllama, n8n: N8n) -> TwoRuns:
             issue(12, "Refining", title="Left in Refining", updated_at=_hours_ago(2)),
             issue(13, "Refining", title="Being refined right now"),
             issue(14, "Ideas", title="Many questions"),
+            issue(15, "Ideas", title="Odd types"),
         ],
         comments={
             6: [comment(OLD_SPEC)],
-            7: [comment(OLD_SPEC), comment("Please add a web page.", author="a-stranger")],
+            7: [
+                comment(OLD_SPEC),
+                comment("Please add a web page.", author="a-stranger"),
+                comment("A comment whose account is gone.", author=None),
+            ],
             8: [
                 comment(OLD_SPEC),
                 comment("Add a web page too.", author="a-stranger"),
@@ -107,7 +122,11 @@ def runs(github: FakeGitHub, ollama: FakeOllama, n8n: N8n) -> TwoRuns:
             11: [comment(OLD_SPEC), comment("Change the name."), comment(FAILURE)],
         },
     )
-    ollama.seed(answer(FIVE_QUESTIONS, text="Title: Many questions\n"), answer(SPEC))
+    ollama.seed(
+        answer(FIVE_QUESTIONS, text="Title: Many questions\n"),
+        answer(ODD_TYPES, text="Title: Odd types\n"),
+        answer(SPEC),
+    )
 
     n8n.execute(REFINE)
     first = Run(github.writes(), ollama.requests())
@@ -157,6 +176,15 @@ def test_at_most_three_questions_reach_the_developer(runs: TwoRuns) -> None:
 
     asked = [line for line in posted.splitlines() if line.startswith("- Question ")]
     assert asked == ["- Question 1?", "- Question 2?", "- Question 3?"]
+
+
+def test_an_answer_with_odd_types_is_rendered_the_same_in_n8n_and_in_python(
+    runs: TwoRuns,
+) -> None:
+    (posted,) = runs.first.writes.comments(15)
+
+    assert posted == embed.render_spec(ODD_TYPES), "n8n and embed.py render an answer differently"
+    assert "- [ ] \n" not in posted, "a blank acceptance criterion became an empty bullet"
 
 
 def test_an_owner_comment_sends_the_task_back_through_refining(runs: TwoRuns) -> None:
@@ -228,6 +256,7 @@ def failures(github: FakeGitHub, ollama: FakeOllama, n8n: N8n) -> Run:
             issue(4, "Ideas", title="No acceptance criteria"),
             issue(5, "Ideas", title="A list, not an object"),
             issue(6, "Ideas", title="A good answer"),
+            issue(7, "Ideas", title="Only blank criteria"),
         ]
     )
     ollama.seed(
@@ -236,6 +265,7 @@ def failures(github: FakeGitHub, ollama: FakeOllama, n8n: N8n) -> Run:
         answer("Sure! Here is the specification you asked for.", text="Title: Not JSON\n"),
         answer({"title": "Half an answer", "what": "x"}, text="Title: No acceptance criteria\n"),
         answer("[1, 2]", text="Title: A list, not an object\n"),
+        answer({**SPEC, "acceptance_criteria": ["", "  ", None]}, text="Title: Only blank crit"),
         answer(SPEC),
     )
 
@@ -243,7 +273,7 @@ def failures(github: FakeGitHub, ollama: FakeOllama, n8n: N8n) -> Run:
     return Run(github.writes(), ollama.requests())
 
 
-@pytest.mark.parametrize("number", [1, 3, 4, 5])
+@pytest.mark.parametrize("number", [1, 3, 4, 5, 7])
 def test_a_failed_model_call_ends_in_a_state_the_developer_sees(failures: Run, number: int) -> None:
     history = failures.writes.label_history(number)
     assert history == REFINED, f"issue {number} was left in {history[-1:]}, not handed back"

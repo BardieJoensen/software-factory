@@ -112,8 +112,19 @@ def strangers_comments_are_feedback(scratch: Path) -> None:
         scratch,
         "Task for the model",
         "feedback",
-        ".filter(c => c.user.login === 'BardieJoensen' && !c.body.startsWith('<!-- factory:'))",
+        ".filter(c => c.user?.login === 'BardieJoensen' && !c.body.startsWith('<!-- factory:'))",
         ".filter(c => !c.body.startsWith('<!-- factory:'))",
+    )
+
+
+def marker_counts_from_anyone(scratch: Path) -> None:
+    # A comment that starts with the marker counts as the factory's, whoever wrote it.
+    edit_expression(
+        scratch,
+        "Task for the model",
+        "feedback",
+        "c.user?.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:refine -->')",
+        "c.body.startsWith('<!-- factory:refine -->')",
     )
 
 
@@ -228,6 +239,12 @@ CASES = [
         strangers_comments_are_feedback,
         "3",
         "a stranger's comment reached the model",
+    ),
+    Case(
+        "a stranger forges the factory's comment (loop)",
+        marker_counts_from_anyone,
+        "3",
+        "a stranger's text reached the model as the factory's",
     ),
     Case(
         "a failed model call strands the task in Refining (loop)",

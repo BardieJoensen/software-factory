@@ -36,6 +36,7 @@ Not in the gate, run by hand and recorded:
 | A prompt is changed in the workflow, not in its file | a sentence is added to the system prompt inside the workflow JSON | tier 1 |
 | The factory answers its own comment | every comment by the owner's login counts as new, also the factory's (it comments with the owner's token) | tier 3 |
 | A stranger's comment reaches the model | the author check is removed from the comments that become the model's input | tier 3 |
+| A stranger forges the factory's comment | the marker counts as the factory's whoever wrote the comment | tier 3 |
 | A failed model call strands the task in `Refining` | the AI chain's error output is disconnected | tier 3 |
 | The model thinks its token budget away and the answer is cut off (a real defect: found by `scripts/eval-prompt.sh`, 0 of 13 tasks passed) | the `think` option is removed from the first model's node | tier 3 |
 | Docker is missing, or its daemon does not answer | the command is hidden from, or broken on, the gate's PATH | exit 2 before any tier |
@@ -50,6 +51,7 @@ Not in the gate, run by hand and recorded:
 - Label names inside n8n expressions are not linted (the rule that decides whether a task needs refining names three states in one expression). Tier 3 has a case for each of the three.
 - The fake Ollama speaks the protocol the way this n8n version uses it (a streamed `/api/chat`). A real Ollama that answers differently is caught by the live task, not by the gate.
 - Only the first 100 comments of an issue are read. A crash between `Refining` and the comment is repaired after 60 minutes, not at once.
+- A comment written while the model is working on that same task lands before the new specification and does not start another round. Comment again.
 - The quality of the AI step's output. `scripts/eval-prompt.sh` catches regressions against its criteria; whether a specification is good is the developer's call at `Ready for approval`.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.
 - The sandbox's network rule is tested from inside the container in S07; a misconfigured host firewall is not.
