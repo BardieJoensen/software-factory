@@ -9,23 +9,37 @@ import re
 from pathlib import Path
 from typing import Any
 
+from factory.prompts import embed
+
 REPO = Path(__file__).resolve().parents[2]
 LABELS = {label["name"] for label in json.loads((REPO / "factory" / "labels.json").read_text())}
 
 OWNER = "BardieJoensen"
 REPOSITORY = "software-factory"
 GITHUB_NODE = "n8n-nodes-base.github"
+HTTP_NODE = "n8n-nodes-base.httpRequest"
+FILTER_NODE = "n8n-nodes-base.filter"
+CHAIN_NODE = "@n8n/n8n-nodes-langchain.chainLlm"
+OLLAMA_NODE = "@n8n/n8n-nodes-langchain.lmChatOllama"
 GITHUB_CREDENTIAL_NAME = "GitHub (factory)"
+OLLAMA_CREDENTIAL_NAMES = {"Ollama (server)", "Ollama (laptop)"}
+# The only address an HTTP Request node may call, and only to read.
+GITHUB_API = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/"
 
 # A closed list. A node type that is not here fails the lint, so a new kind of
-# node (an HTTP Request, a Code node, a model) cannot be added without also
-# deciding which rules apply to it. Only the GitHub node can write to GitHub.
+# node (a Code node, another model) cannot be added without also deciding which
+# rules apply to it. Only the GitHub node can write to GitHub: the HTTP Request
+# node may read from this repository and nothing else (see `_http_problems`).
 ALLOWED_NODE_TYPES = {
     "n8n-nodes-base.scheduleTrigger",
     "n8n-nodes-base.manualTrigger",
-    "n8n-nodes-base.github",
-    "n8n-nodes-base.filter",
+    GITHUB_NODE,
+    HTTP_NODE,
+    FILTER_NODE,
+    "n8n-nodes-base.if",
     "n8n-nodes-base.set",
+    CHAIN_NODE,
+    OLLAMA_NODE,
 }
 
 # (workflow file name, node name) pairs that may set `Approved`. Only the
@@ -80,23 +94,79 @@ def _secret_problems(workflow: dict[str, Any]) -> list[str]:
     return problems
 
 
-def _has_owner_filter(nodes: list[dict[str, Any]]) -> bool:
+def _squeezed(value: Any) -> str:
+    return re.sub(r"\s", "", str(value))
+
+
+def _is_owner_filter(node: dict[str, Any] | None) -> bool:
     """A filter node that compares the issue's author with the owner's login."""
-    for node in nodes:
-        if node.get("type") != "n8n-nodes-base.filter":
+    if node is None or node.get("type") != FILTER_NODE:
+        return False
+    conditions = node.get("parameters", {}).get("conditions", {})
+    return conditions.get("combinator") == "and" and any(
+        _squeezed(condition.get("leftValue", "")) == "={{$json.user.login}}"
+        and condition.get("rightValue") == OWNER
+        and condition.get("operator", {}).get("operation") == "equals"
+        for condition in conditions.get("conditions", [])
+    )
+
+
+def _unfiltered_readers(workflow: dict[str, Any]) -> list[str]:
+    """Nodes that list issues or pull requests and hand them on without the owner filter."""
+    by_name = {node.get("name"): node for node in workflow["nodes"]}
+    found = []
+    for node in workflow["nodes"]:
+        operation = node.get("parameters", {}).get("operation")
+        if node.get("type") != GITHUB_NODE or operation not in ("getIssues", "getPullRequests"):
             continue
-        conditions = node.get("parameters", {}).get("conditions", {})
-        for condition in conditions.get("conditions", []):
-            compared = re.sub(r"\s", "", str(condition.get("leftValue", "")))
-            operator = condition.get("operator", {})
-            if (
-                compared == "={{$json.user.login}}"
-                and condition.get("rightValue") == OWNER
-                and operator.get("operation") == "equals"
-                and conditions.get("combinator") == "and"
-            ):
-                return True
-    return False
+        outputs = workflow["connections"].get(node.get("name"), {}).get("main", [])
+        targets = [link.get("node") for output in outputs for link in output or []]
+        if not targets or not all(_is_owner_filter(by_name.get(target)) for target in targets):
+            found.append(node.get("name", "?"))
+    return found
+
+
+def _http_problems(node: dict[str, Any]) -> list[str]:
+    """An HTTP Request node may only read from this repository, with the factory's credential."""
+    name = node.get("name", "?")
+    parameters = node.get("parameters", {})
+    problems = []
+    if parameters.get("method") != "GET":
+        problems.append(f"{name}: an HTTP Request node may only read (method GET)")
+    if not str(parameters.get("url", "")).removeprefix("=").startswith(GITHUB_API):
+        problems.append(f"{name}: an HTTP Request node may only call {GITHUB_API}")
+    if (parameters.get("authentication"), parameters.get("nodeCredentialType")) != (
+        "predefinedCredentialType",
+        "githubApi",
+    ):
+        problems.append(f"{name}: an HTTP Request node must use the GitHub credential type")
+    credential = node.get("credentials", {}).get("githubApi", {}).get("name")
+    if credential != GITHUB_CREDENTIAL_NAME:
+        problems.append(f"{name}: uses credential {credential!r}, not the factory's")
+    return problems
+
+
+def _model_problems(node: dict[str, Any]) -> list[str]:
+    name = node.get("name", "?")
+    problems = []
+    credential = node.get("credentials", {}).get("ollamaApi", {}).get("name")
+    if credential not in OLLAMA_CREDENTIAL_NAMES:
+        problems.append(f"{name}: uses credential {credential!r}, not one of the factory's models")
+    if not _literal(node.get("parameters", {}).get("model")):
+        problems.append(f"{name}: the model name must be written out in the workflow")
+    return problems
+
+
+def _labels_compared(node: dict[str, Any]) -> list[str]:
+    """Labels a filter node compares an issue's label names with."""
+    if node.get("type") != FILTER_NODE:
+        return []
+    conditions = node.get("parameters", {}).get("conditions", {}).get("conditions", [])
+    return [
+        str(condition.get("rightValue", ""))
+        for condition in conditions
+        if _squeezed(condition.get("leftValue", "")) == "={{$json.labels.map(l=>l.name)}}"
+    ]
 
 
 def _rl_value(parameter: Any) -> Any:
@@ -150,13 +220,12 @@ def lint(path: Path) -> list[str]:
 
     problems += _secret_problems(workflow)
 
-    reads_issues = any(
-        node.get("type") == GITHUB_NODE
-        and node.get("parameters", {}).get("operation") in ("getIssues", "getPullRequests")
-        for node in nodes
-    )
-    if reads_issues and not _has_owner_filter(nodes):
-        problems.append("reads issues but has no filter on the owner's login")
+    for reader in _unfiltered_readers(workflow):
+        problems.append(f"{reader}: reads issues but has no filter on the owner's login after it")
+
+    # A prompt is a versioned file. The workflow carries a copy, and it must be that file's text.
+    problems += embed.problems(path)
+    known_prompts = embed.prompt_nodes(path.name)
 
     for node in nodes:
         name = node.get("name", "?")
@@ -166,6 +235,15 @@ def lint(path: Path) -> list[str]:
             extra = set(reference) - {"id", "name"}
             if extra:
                 problems.append(f"{name}: credential reference carries {sorted(extra)}")
+        for label in _labels_compared(node):
+            if label not in LABELS:
+                problems.append(f"{name}: label {label!r} is not a state in factory/labels.json")
+        if node.get("type") == HTTP_NODE:
+            problems += _http_problems(node)
+        if node.get("type") == OLLAMA_NODE:
+            problems += _model_problems(node)
+        if node.get("type") == CHAIN_NODE and name not in known_prompts:
+            problems.append(f"{name}: its prompt is not a file in factory/prompts/")
         if node.get("type") != GITHUB_NODE:
             continue
 

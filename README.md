@@ -4,11 +4,13 @@ A small software factory for one developer. A rough idea written as a GitHub iss
 
 Final project in the course "AI-agenter og automatisering", autumn 2026.
 
-Status: planning is done and the build has started. This README is filled in as the parts land.
+Status: the `refine` workflow works with its AI step (basic A, first part). The rest of the loop is being built. This README is filled in as the parts land.
 
 - `docs/BLUEPRINT.md`: what is being built and why
 - `docs/QUEUE.md`: the build plan, slice by slice
 - `docs/GATE.md`: how each part is checked
 - `docs/DECISIONS.md`: the choices made along the way
-- `factory/`: the n8n workflows, the prompts and the runner
+- `factory/n8n/`: the n8n workflows as JSON, imported into n8n by hand after review
+- `factory/prompts/`: the specification template and the prompt of the AI step, with their evaluation
+- `factory/runner/`: the runner
 - `lab/`: what the factory builds, a tool that generates deliberately broken backup scenarios

@@ -8,6 +8,7 @@ Run it: `python -m tests.fakes.fake_github --port 8901`
 """
 
 import argparse
+from datetime import UTC, datetime
 from typing import Any
 
 from flask import Flask, Response, jsonify, request
@@ -28,6 +29,10 @@ def _label(name: str) -> dict[str, str]:
     return {"name": name}
 
 
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _issue(raw: dict[str, Any]) -> dict[str, Any]:
     issue = {
         "number": raw["number"],
@@ -36,6 +41,8 @@ def _issue(raw: dict[str, Any]) -> dict[str, Any]:
         "state": raw.get("state", "open"),
         "user": {"login": raw["author"]},
         "labels": [_label(name) for name in raw.get("labels", [])],
+        # GitHub moves this on every label change and comment.
+        "updated_at": raw.get("updated_at") or _now(),
     }
     if raw.get("pull_request"):
         # The real issues endpoint also lists pull requests, marked with this key.
@@ -89,6 +96,7 @@ def edit_issue(owner: str, repo: str, number: int) -> Response:
             return Response('{"message": "Validation Failed"}', 422, mimetype="application/json")
         # As on GitHub, a PATCH with labels replaces the whole list.
         issue["labels"] = [_label(name) for name in body["labels"]]
+        issue["updated_at"] = _now()
         LOG.append({"issue": number, "action": "labels", "labels": list(body["labels"])})
     if "state" in body:
         issue["state"] = body["state"]
@@ -113,6 +121,7 @@ def create_comment(owner: str, repo: str, number: int) -> Response:
         "user": dict(TOKEN_USER),
     }
     comments.append(comment)
+    ISSUES[number]["updated_at"] = _now()
     LOG.append({"issue": number, "action": "comment", "body": body["body"]})
     return jsonify(comment), 201
 

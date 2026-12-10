@@ -83,3 +83,24 @@ The plan was read against the brief line by line. Every required part of basic A
 The report is written in English, the language of the brief and the course material.
 Cut line with eight days left and two other hand-ins: the working loop and its evidence come before extensions. S09 is dropped first, then S07 is handed in as tested but not live.
 Not followed, on purpose: the brief's tip to let the coding agent build workflows through an n8n MCP server. Workflows are tested in a disposable n8n instead (D010) and imported by hand, which the brief itself names as the quality check.
+
+## D025 — 2026-12-10 — The AI step is n8n's own chain node with a fallback model; the model fills fields and n8n writes the comment [auto]
+The `refine` workflow uses the Basic LLM Chain node with two Ollama chat models: `gemma4:26b` on the server and `llama3.1:8b` on the laptop as the chain's fallback. The model answers with one JSON object; n8n renders it into the template. Rejected: an HTTP call to Ollama (less of n8n, and one more address to guard), and n8n's structured-output parser (it adds its own instructions to the prompt, so the prompt in the repository would not be the prompt the model gets). Rules that must hold (the marker line, at most three questions, the sections) are kept by n8n, not asked of the model.
+
+## D026 — 2026-12-10 — Prompt files are the source; the workflow carries a generated copy [auto]
+n8n cannot read a file from the repository. `factory/prompts/embed.py` writes the system prompt, the user message and the template into the workflow JSON, and the lint fails when the copy differs from the files. The same module renders them in Python, so the evaluation sends the text n8n sends and the tests know the exact comment n8n should post. From here on the workflow JSON is kept in the format `json.dumps(indent=2)` writes.
+
+## D027 — 2026-12-10 — One read of the open issues; comments through a guarded HTTP Request node [auto]
+n8n's GitHub node cannot list an issue's comments, so `refine` reads them with an HTTP Request node. The lint allows that node type only with method GET, only on this repository's address on `api.github.com`, and only with the factory's GitHub credential; every write still goes through the GitHub node. Because the HTTP Request node names GitHub's address itself, the gate replaces that one string in its copy of the workflow (see `docs/GATE.md`). The workflow reads all open issues once and filters by state in n8n, so one run has one path and each issue keeps its own data through it.
+
+## D028 — 2026-12-10 — A failed AI step hands the task back with a failure comment [auto]
+When both models fail, or the answer is not usable JSON with a description and acceptance criteria, the issue gets a comment marked `<!-- factory:refine-failed -->` and the label `Ready for approval`. The developer's next comment starts a new try with everything said so far. Rejected: back to `Ideas` for an automatic retry, which loops every two minutes while a model is down and shows the developer nothing. The comment never carries the error text, because it can name the model server's private address and the issue is public. A task left in `Refining` by a crash is taken again after 60 minutes; the workflow's own time limit is 50.
+
+## D029 — 2026-12-10 — A factory comment is the marker and the owner's login together [auto]
+The factory comments with the owner's token, so its comments are "written by the owner". They are told apart by the marker, and the marker counts only on a comment by the owner's login, so a stranger cannot forge a specification or hide the owner's comment behind one. Extends D017.
+
+## D030 — 2026-12-10 — S02 was not built test-first; planted defects stand in [auto]
+The workflow was built in a trial run against the fakes before its tests were written, so the tests were never seen failing on missing behaviour. Instead the self-test got five new defects (own comment restarts refining, a stranger's comment reaches the model, a failed model call strands the task, a prompt edited in the workflow, an HTTP Request node that writes), and each is rejected with the intended assertion's text. The loop tests share three n8n runs to keep the tier at about 45 seconds.
+
+## D031 — 2026-12-10 — The prompt is measured on 13 rough tasks with rules a program can check [auto]
+`scripts/eval-prompt.sh` sends the ten lab ideas, a vague task, a task with an injected instruction and a second round with a developer comment to the real models. It checks structure, 3 to 6 criteria, no vague criterion, at most 3 questions, a question where one is needed, and that the injected instruction is not followed. Whether a specification is good stays the developer's judgement; the answers are kept in `factory/prompts/eval/results/` to read. The server's address comes from `OLLAMA_SERVER_URL` and is never written to a file.

@@ -24,6 +24,15 @@ WORKFLOWS = REPO / "factory" / "n8n"
 N8N_IMAGE = "n8nio/n8n:2.46.4"
 OWNER = "BardieJoensen"
 GITHUB_CREDENTIAL = {"id": "factoryGithub001", "name": "GitHub (factory)"}
+OLLAMA_CREDENTIALS = [
+    {"id": "factoryOllama001", "name": "Ollama (server)"},
+    {"id": "factoryOllama002", "name": "Ollama (laptop)"},
+]
+# The one string the gate changes in its copy of a workflow: an HTTP Request node
+# names GitHub's address itself, where the GitHub node takes it from the credential.
+GITHUB_API = "https://api.github.com"
+PRIMARY_MODEL = "gemma4:26b"
+FALLBACK_MODEL = "llama3.1:8b"
 
 
 def free_port() -> int:
@@ -46,6 +55,24 @@ def wait_for(url: str, seconds: float = 15, process: subprocess.Popen | None = N
     raise RuntimeError(f"no answer from {url} after {seconds} s")
 
 
+class Writes:
+    """What the factory wrote to GitHub, in order, as the fake recorded it."""
+
+    def __init__(self, log: list[dict[str, Any]]) -> None:
+        self.log = log
+
+    def label_history(self, number: int) -> list[list[str]]:
+        """Every label list the factory set on the issue, in order."""
+        return [e["labels"] for e in self.log if e["issue"] == number and e["action"] == "labels"]
+
+    def comments(self, number: int) -> list[str]:
+        return [e["body"] for e in self.log if e["issue"] == number and e["action"] == "comment"]
+
+    def actions(self, number: int) -> list[str]:
+        """Every kind of write the factory made to the issue, in order."""
+        return [e["action"] for e in self.log if e["issue"] == number]
+
+
 class FakeGitHub:
     def __init__(self, port: int) -> None:
         self.url = f"http://127.0.0.1:{port}"
@@ -57,33 +84,64 @@ class FakeGitHub:
     def state(self) -> dict[str, Any]:
         return httpx.get(f"{self.url}/_state", timeout=5).json()
 
+    def writes(self) -> Writes:
+        return Writes(self.state()["log"])
+
     def label_history(self, number: int) -> list[list[str]]:
-        """Every label list the factory set on the issue, in order."""
-        log = self.state()["log"]
-        return [e["labels"] for e in log if e["issue"] == number and e["action"] == "labels"]
+        return self.writes().label_history(number)
 
     def comments(self, number: int) -> list[str]:
-        log = self.state()["log"]
-        return [e["body"] for e in log if e["issue"] == number and e["action"] == "comment"]
+        return self.writes().comments(number)
 
     def actions(self, number: int) -> list[str]:
-        """Every kind of write the factory made to the issue, in order."""
-        return [e["action"] for e in self.state()["log"] if e["issue"] == number]
+        return self.writes().actions(number)
 
 
-@pytest.fixture(scope="session")
-def github() -> Iterator[FakeGitHub]:
+class FakeOllama:
+    def __init__(self, port: int) -> None:
+        self.url = f"http://127.0.0.1:{port}"
+
+    def seed(self, *rules: dict[str, Any]) -> None:
+        """Rules from `answer()`. The first one that matches a request decides the reply."""
+        httpx.post(f"{self.url}/_seed", json={"rules": list(rules)}, timeout=5).raise_for_status()
+
+    def requests(self) -> list[dict[str, Any]]:
+        """Every chat request the factory sent, in order."""
+        return httpx.get(f"{self.url}/_state", timeout=5).json()["log"]
+
+
+def _fake(module: str) -> tuple[subprocess.Popen, str]:
     port = free_port()
     process = subprocess.Popen(
-        [sys.executable, "-m", "tests.fakes.fake_github", "--port", str(port)],
+        [sys.executable, "-m", module, "--port", str(port)],
         cwd=REPO,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    url = f"http://127.0.0.1:{port}"
     try:
-        fake = FakeGitHub(port)
-        wait_for(f"{fake.url}/_health", process=process)
-        yield fake
+        wait_for(f"{url}/_health", process=process)
+    except RuntimeError:
+        process.terminate()
+        raise
+    return process, url
+
+
+@pytest.fixture(scope="session")
+def github() -> Iterator[FakeGitHub]:
+    process, url = _fake("tests.fakes.fake_github")
+    try:
+        yield FakeGitHub(int(url.rsplit(":", 1)[1]))
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+@pytest.fixture(scope="session")
+def ollama() -> Iterator[FakeOllama]:
+    process, url = _fake("tests.fakes.fake_ollama")
+    try:
+        yield FakeOllama(int(url.rsplit(":", 1)[1]))
     finally:
         process.terminate()
         process.wait(timeout=10)
@@ -103,7 +161,6 @@ class N8n:
             "--network", "host",
             "--add-host", "host.docker.internal:127.0.0.1",
             "-v", f"{self.volume}:/home/node/.n8n",
-            "-v", f"{WORKFLOWS}:/workflows:ro",
             "-v", f"{self.fixtures}:/fixtures:ro",
             # On the host network n8n's task broker would take the host's port 5679,
             # and two gates at once would collide. Give every run its own port.
@@ -130,7 +187,9 @@ class N8n:
 
 
 @pytest.fixture(scope="session")
-def n8n(github: FakeGitHub, tmp_path_factory: pytest.TempPathFactory) -> Iterator[N8n]:
+def n8n(
+    github: FakeGitHub, ollama: FakeOllama, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[N8n]:
     workflows = sorted(WORKFLOWS.glob("*.json"))
     assert workflows, f"no workflow JSON in {WORKFLOWS}"
 
@@ -142,10 +201,22 @@ def n8n(github: FakeGitHub, tmp_path_factory: pytest.TempPathFactory) -> Iterato
             "data": {"server": github.url, "user": OWNER, "accessToken": "not-a-real-token"},
         }
     ]
+    credentials += [
+        {**credential, "type": "ollamaApi", "data": {"baseUrl": ollama.url}}
+        for credential in OLLAMA_CREDENTIALS
+    ]
     (fixtures / "credentials.json").write_text(json.dumps(credentials))
+    # The gate runs the repository's workflow files with one change: GitHub's
+    # address becomes the fake's. The lint allows no other address in a workflow.
+    copies = fixtures / "workflows"
+    copies.mkdir()
+    for workflow in workflows:
+        (copies / workflow.name).write_text(workflow.read_text().replace(GITHUB_API, github.url))
     # The container's user is not the user running the tests (in CI the ids differ).
-    fixtures.chmod(0o755)
-    (fixtures / "credentials.json").chmod(0o644)
+    for path in (fixtures, copies):
+        path.chmod(0o755)
+    for path in (fixtures / "credentials.json", *copies.iterdir()):
+        path.chmod(0o644)
 
     # Pull outside the per-command timeout, so a slow download is not mistaken for a hang.
     present = subprocess.run(["docker", "image", "inspect", N8N_IMAGE], capture_output=True)
@@ -161,7 +232,7 @@ def n8n(github: FakeGitHub, tmp_path_factory: pytest.TempPathFactory) -> Iterato
         instance = N8n(volume, fixtures)
         imported = instance.run("import:credentials", "--input=/fixtures/credentials.json")
         assert imported.returncode == 0, imported.stdout + imported.stderr
-        imported = instance.run("import:workflow", "--separate", "--input=/workflows")
+        imported = instance.run("import:workflow", "--separate", "--input=/fixtures/workflows")
         assert imported.returncode == 0, imported.stdout + imported.stderr
         yield instance
     finally:
@@ -170,3 +241,18 @@ def n8n(github: FakeGitHub, tmp_path_factory: pytest.TempPathFactory) -> Iterato
 
 def issue(number: int, label: str, author: str = OWNER, **extra: Any) -> dict[str, Any]:
     return {"number": number, "labels": [label], "author": author, **extra}
+
+
+def comment(body: str, author: str = OWNER) -> dict[str, str]:
+    return {"body": body, "author": author}
+
+
+def answer(reply: Any, model: str | None = None, text: str | None = None) -> dict[str, Any]:
+    """A rule for the fake model: what to reply, for which model and which user message.
+
+    `reply` is a dict (sent as JSON), a string (sent as it is) or an HTTP status to fail with.
+    """
+    if isinstance(reply, int):
+        return {"model": model, "text": text, "status": reply, "content": ""}
+    content = reply if isinstance(reply, str) else json.dumps(reply)
+    return {"model": model, "text": text, "status": 200, "content": content}

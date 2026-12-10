@@ -8,15 +8,17 @@ One entry point runs every tier this machine can run. A missing prerequisite (`u
 
 | Tier | Where / when | Catches | Blind to | Runtime |
 |---|---|---|---|---|
-| 1 static | pre-commit hook, CI | Lint and format errors; workflow JSON that is invalid, uses a node type that is not on the allowed list, carries a credential value, uses a label that is not a state, reads issues without the owner filter, or sets `Approved` anywhere but the answered-question path; secrets in tracked files; from S03, failures in the lab's own tests | Whether the parts work together | ~15 s |
+| 1 static | pre-commit hook, CI | Lint and format errors; workflow JSON that is invalid, uses a node type that is not on the allowed list, has an HTTP Request node that writes or calls anything but this repository on GitHub, carries a prompt that differs from its file in `factory/prompts/`, names a model credential that is not the factory's, carries a credential value, uses a label that is not a state, reads issues without the owner filter, or sets `Approved` anywhere but the answered-question path; secrets in tracked files; from S03, failures in the lab's own tests | Whether the parts work together | ~15 s |
 | 2 runner | `gate.sh`, CI | The runner against a local bare git remote and the fake agent: wrong branch name, no push, a second task accepted while one runs, the 30-minute limit not enforced, a wrong verdict for done, question, stuck or timeout, a task from a non-owner accepted | n8n; the real agent | ~20 s |
-| 3 loop | `gate.sh`, CI | The workflow JSON in a disposable n8n against the fake GitHub, fake Ollama and the runner: a task that does not move through the states in the right order, a comment or pull request that is missing, a non-owner issue acted on | The live n8n's credentials and schedule; the real model's output; the real agent | ~90 s |
+| 3 loop | `gate.sh`, CI | The workflow JSON in a disposable n8n against the fake GitHub, fake Ollama and the runner: a task that does not move through the states in the right order, a comment or pull request that is missing, a non-owner issue or comment acted on, the factory answering its own comment, a model failure that strands a task, a model input that is not the prompt files and the task | The live n8n's credentials and schedule; the real model's output; the real agent | ~45 s |
 
-How tier 3 runs: one Docker volume and one `n8nio/n8n:2.46.4` container per command (`import:credentials`, `import:workflow`, `execute`). The container shares the host's network, so the fakes listen on loopback only and no firewall rule is needed. `execute` starts a workflow from its manual trigger; the schedule trigger is not exercised. The GitHub credential's server field points the real GitHub node at the fake.
+How tier 3 runs: one Docker volume and one `n8nio/n8n:2.46.4` container per command (`import:credentials`, `import:workflow`, `execute`). The container shares the host's network, so the fakes listen on loopback only and no firewall rule is needed. `execute` starts a workflow from its manual trigger; the schedule trigger is not exercised. The GitHub credential's server field points the real GitHub node at the fake. An HTTP Request node names GitHub's address itself, so the gate's copy of a workflow differs from the file in that one string: `https://api.github.com` becomes the fake's address. The model credentials point at a fake Ollama that answers by rule (per model, per task) and records every request, so a test can assert what the model was sent.
+
+n8n takes a few seconds to start, so the loop tests share runs: one run seeds an issue per case, and each test asserts what happened to its issue.
 
 Not in the gate, run by hand and recorded:
 
-- `scripts/eval-prompt.sh`: the AI-step prompt against the real models on a fixed set of rough tasks, with success criteria. Needs Ollama, takes minutes.
+- `scripts/eval-prompt.sh`: the AI-step prompt against the real models on the rough tasks in `factory/prompts/eval/rough-tasks.json`, with the system prompt, user message, model names and options of the workflow. Each answer is checked by rule (valid JSON, every field, 3 to 6 criteria, no vague criterion, at most 3 questions, a question where the task needs one, the injected instruction not followed). The first model must pass at least 8 tasks; the fallback is reported. The answers are kept in `factory/prompts/eval/results/`. Needs the model servers, takes minutes.
 - Real tasks through the live factory. They are the evidence for the evaluation, logged in `docs/EVALUATION.md`.
 
 ## Known-bad inputs (the gate must reject these)
@@ -30,7 +32,11 @@ Not in the gate, run by hand and recorded:
 | The agent makes the tests pass by editing them | fake agent in `edit-tests` mode | tier 2 (must report flagged), from S06 |
 | A stranger's issue is picked up | the owner filter's comparison is replaced by a constant, and the fake GitHub serves an `Ideas` issue from another login | tier 1 and tier 3 |
 | A workflow skips a state | mutate `refine` to label `Approved` directly | tier 1 and tier 3 |
-| A workflow writes to GitHub around the rules | an HTTP Request node that sets `Approved` on another repository (unit test of the lint) | tier 1 |
+| A workflow writes to GitHub around the rules | the HTTP Request node that reads comments is changed to a `PATCH` that sets `Approved` | tier 1 |
+| A prompt is changed in the workflow, not in its file | a sentence is added to the system prompt inside the workflow JSON | tier 1 |
+| The factory answers its own comment | every comment by the owner's login counts as new, also the factory's (it comments with the owner's token) | tier 3 |
+| A stranger's comment reaches the model | the author check is removed from the comments that become the model's input | tier 3 |
+| A failed model call strands the task in `Refining` | the AI chain's error output is disconnected | tier 3 |
 | Docker is missing, or its daemon does not answer | the command is hidden from, or broken on, the gate's PATH | exit 2 before any tier |
 
 `scripts/gate-selftest.sh` injects each defect into a scratch copy and requires the gate to fail with the failing assertion's own evidence in the output and the expected exit code. A test's name is not accepted as evidence: it is also printed when the test breaks for an unrelated reason. When a real defect gets past the gate, add it here as a new row.
@@ -40,6 +46,9 @@ Not in the gate, run by hand and recorded:
 - The live n8n is not the tested n8n: credentials, the schedule trigger, the hand import and the route from the n8n container to the runner (the laptop's firewall sits in between) are checked only by running a real task. Each slice that changes a workflow ends with one.
 - The live n8n runs the `latest` image, the gate a pinned one. They are the same version today (2.46.4). Before each hand import, compare `docker exec n8n n8n --version` with the pin in `tests/loop/conftest.py`.
 - The fake GitHub answers the way this project expects GitHub to answer. A wrong expectation passes the gate and fails live. Real tasks catch it.
+- Label names inside n8n expressions are not linted (the rule that decides whether a task needs refining names three states in one expression). Tier 3 has a case for each of the three.
+- The fake Ollama speaks the protocol the way this n8n version uses it (a streamed `/api/chat`). A real Ollama that answers differently is caught by the live task, not by the gate.
+- Only the first 100 comments of an issue are read. A crash between `Refining` and the comment is repaired after 60 minutes, not at once.
 - The quality of the AI step's output. `scripts/eval-prompt.sh` catches regressions against its criteria; whether a specification is good is the developer's call at `Ready for approval`.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.
 - The sandbox's network rule is tested from inside the container in S07; a misconfigured host firewall is not.

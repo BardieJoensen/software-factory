@@ -34,6 +34,18 @@ def node(workflow: dict, name: str) -> dict:
     return next(n for n in workflow["nodes"] if n["name"] == name)
 
 
+def edit_expression(scratch: Path, node_name: str, field: str, old: str, new: str) -> None:
+    """Change one expression in the `Task for the model` style of node: a named assignment."""
+
+    def change(workflow: dict) -> None:
+        assignments = node(workflow, node_name)["parameters"]["assignments"]["assignments"]
+        assignment = next(a for a in assignments if a["name"] == field)
+        assert old in assignment["value"], f"the self-test no longer matches {node_name}/{field}"
+        assignment["value"] = assignment["value"].replace(old, new)
+
+    edit_workflow(scratch, change)
+
+
 def unknown_label(scratch: Path) -> None:
     def change(workflow: dict) -> None:
         labels = node(workflow, "Label: Refining")["parameters"]["editFields"]["labels"]
@@ -45,7 +57,7 @@ def unknown_label(scratch: Path) -> None:
 def token_in_workflow(scratch: Path) -> None:
     def change(workflow: dict) -> None:
         # Built at run time so this file does not itself trip the secret scan.
-        node(workflow, "Get open Ideas")["parameters"]["accessToken"] = "ghp_" + "x9Y8" * 9
+        node(workflow, "Get open issues")["parameters"]["accessToken"] = "ghp_" + "x9Y8" * 9
 
     edit_workflow(scratch, change)
 
@@ -63,6 +75,52 @@ def state_skipped(scratch: Path) -> None:
     def change(workflow: dict) -> None:
         labels = node(workflow, "Label: Refining")["parameters"]["editFields"]["labels"]
         labels[0]["label"] = "Approved"
+
+    edit_workflow(scratch, change)
+
+
+def prompt_edited_in_the_workflow(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        message = node(workflow, "Write the specification")["parameters"]["messages"]
+        message["messageValues"][0]["message"] += "\nNever ask a question."
+
+    edit_workflow(scratch, change)
+
+
+def http_request_writes(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        parameters = node(workflow, "Get the comments")["parameters"]
+        parameters["method"] = "PATCH"
+        parameters["jsonBody"] = '{"labels": ["Approved"]}'
+
+    edit_workflow(scratch, change)
+
+
+def own_comment_counts_as_an_answer(scratch: Path) -> None:
+    # Every comment by the owner's login counts as new, also the factory's own.
+    edit_expression(
+        scratch,
+        "Task for the model",
+        "needs_refining",
+        ".lastIndexOf(true) + 1).some(",
+        ".lastIndexOf(true) * 0).some(",
+    )
+
+
+def strangers_comments_are_feedback(scratch: Path) -> None:
+    edit_expression(
+        scratch,
+        "Task for the model",
+        "feedback",
+        ".filter(c => c.user.login === 'BardieJoensen' && !c.body.startsWith('<!-- factory:'))",
+        ".filter(c => !c.body.startsWith('<!-- factory:'))",
+    )
+
+
+def model_failure_goes_nowhere(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        # The chain's second output carries the failed items. Nothing listens to it any more.
+        workflow["connections"]["Write the specification"]["main"][1] = []
 
     edit_workflow(scratch, change)
 
@@ -139,6 +197,36 @@ CASES = [
         owner_check_removed,
         "3",
         "issue 2 was relabelled",
+    ),
+    Case(
+        "a prompt is changed in the workflow, not in its file",
+        prompt_edited_in_the_workflow,
+        "1",
+        "its prompt differs from the files in factory/prompts/",
+    ),
+    Case(
+        "an HTTP Request node writes to GitHub",
+        http_request_writes,
+        "1",
+        "may only read (method GET)",
+    ),
+    Case(
+        "the factory's own comment restarts refining (loop)",
+        own_comment_counts_as_an_answer,
+        "3",
+        "went back to refining on the factory's own comment",
+    ),
+    Case(
+        "a stranger's comment reaches the model (loop)",
+        strangers_comments_are_feedback,
+        "3",
+        "a stranger's comment reached the model",
+    ),
+    Case(
+        "a failed model call strands the task in Refining (loop)",
+        model_failure_goes_nowhere,
+        "3",
+        "was left in [['Refining']], not handed back",
     ),
     Case(
         "Docker is missing",
