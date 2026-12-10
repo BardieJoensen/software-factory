@@ -72,3 +72,14 @@ Review of S01 showed that expecting a test's name let any failure of that test c
 
 ## D023 — 2026-12-10 — Push to `main` when the gate is green [user]
 The developer gave standing permission to push this repository's `main` after a slice's gate is green. It covers `git push origin main` only: no force push, no other repository, and pull requests and issues are still the developer's or the factory's to open.
+
+## D024 — 2026-12-10 — Check against the brief (version 2): five additions and a cut line [auto]
+The plan was read against the brief line by line. Every required part of basic A, basic B and the first two parts of advanced was already in the queue. Added:
+- a closed issue in any state becomes `Done` (the brief's "close it to drop it" from `Stuck`), S03;
+- a retried or sent-back task continues on the existing branch with the developer's comments and without a second pull request, S04 and S05. This is the brief's extension "review comments back to the agent" and costs little once comments are part of the agent's input;
+- the factory builds part of the factory once S05 is live (the brief recommends it), at least two tasks;
+- run data is stored from the first automated run (S04), and `docs/EVALUATION.md` is kept from the first live task, because "quality of the evaluation" is graded and cannot be reconstructed afterwards;
+- S10 gets a rehearsed demo script with a fallback, since the oral exam grades the demonstrated factory.
+The report is written in English, the language of the brief and the course material.
+Cut line with eight days left and two other hand-ins: the working loop and its evidence come before extensions. S09 is dropped first, then S07 is handed in as tested but not live.
+Not followed, on purpose: the brief's tip to let the coding agent build workflows through an n8n MCP server. Workflows are tested in a disposable n8n instead (D010) and imported by hand, which the brief itself names as the quality check.

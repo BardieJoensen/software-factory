@@ -2,6 +2,10 @@
 
 Vertical slices, riskiest first. Each criterion names the check that proves it. `[xreview]` means the slice also gets a second, independent Opus review. "Live" means a real task on the developer's n8n and the real repository; it needs the developer at the gates.
 
+Every live step adds its tasks to `docs/EVALUATION.md` the same day: issue, pull request, outcome, and each point where the developer had to step in. The report's evaluation is written from that file, so it has to exist from the first real task.
+
+Cut line (D024): the working loop and its evidence come first. If S05 is not live by the evening of Mon 14 Dec, S09 is dropped; if S07 is not green by Wed 16 Dec, it is handed in as designed and tested but not live. S10 starts no later than Wed 16 Dec.
+
 ## Now
 - [ ] S02 — basic A, refine: the developer writes a rough idea and gets back a specification in the fixed template, with at most three questions
   - the specification template and prompt v1 are files in `factory/prompts/`; tier 1 checks the workflow reads its prompt from them
@@ -17,17 +21,22 @@ Vertical slices, riskiest first. Each criterion names the check that proves it. 
   - tier 3: `start-task` takes one `Approved` task and leaves a second one waiting while one is `Building`
   - tier 3: `track-prs` links a pull request to its issue by branch name and sets `Your QA`, then `Done` on merge or close
   - tier 3: with several `Approved` tasks, the oldest is taken first (the fake GitHub lists newest first, as GitHub does)
+  - tier 3: an issue closed by the developer in any state (dropped from `Stuck`, for example) gets `Done`; a pull request closed without a merge also ends in `Done`
   - tier 1 runs the lab's own tests once `lab/` has a package
   - live: the first lab task goes through with the agent started by hand
 - [ ] S04 — basic B, the runner: n8n hands over a task and gets back done, question or stuck without the developer [xreview]
   - tier 2: `POST /tasks` answers at once; the work happens on branch `issue-N`; the branch is pushed; `GET /results` returns the verdict
   - tier 2: a second task gets 409; a hanging agent is stopped at the limit and reported stuck; a non-owner task is refused
+  - tier 2: when branch `issue-N` already exists (a retry from `Stuck`, a task sent back from `Your QA`), the runner continues on it instead of failing or starting over
+  - tier 2: every run is stored with start, end, outcome, cost and turns from the first run on, so the evaluation covers every task and S08 only has to report
   - the real agent, run once by hand through the runner, returns a schema-valid verdict with cost and turns
 - [ ] S05 — basic B, the loop closes: the factory opens the pull request, posts the agent's question, and starts again when the developer answers
   - tier 3: done → pull request and `Your QA`; question → comment and `Waiting for you`; owner answer → `Approved` and a new run that includes the answer; stuck → `Stuck`
+  - tier 3: a task the developer sends back from `Your QA` (comment, then `Approved`) runs again with the developer's comments in the agent's input, on the same branch, and no second pull request is opened (the brief's extension "review comments back to the agent")
   - tier 1: `Approved` is set by a workflow only on the answered-question path
   - tier 1: the HTTP Request node is allowed only toward the runner, and the runner's shared secret comes from a credential, never from the JSON
   - live: two lab tasks go through with no hand-started agent
+  - from here on the factory also builds the factory: at least two factory tasks are written as issues and built by it (candidates: the metrics table of S08, the ntfy push, a change to a workflow's JSON that the developer imports by hand after review)
 - [ ] S06 — the runner checks the work itself: no change or failing tests means `Stuck`, and the pull request carries the real test result
   - tier 2: `no-change` and failing-tests fake agents are reported stuck although they say done
   - tier 2: `edit-tests` and a change under `.github/` are reported flagged; tier 3: the pull request gets the `Flagged` label and a warning
@@ -49,6 +58,9 @@ Vertical slices, riskiest first. Each criterion names the check that proves it. 
   - the report covers every point in the brief and is at most 5 pages
   - `docs/EVALUATION.md` lists every task with its issue, pull request and outcome; at least five lab tasks are `Done`
   - a clean clone passes `scripts/gate.sh`
+  - the report is in English, shows one real example of the AI step's output, and names the specification template and the prompt by file
+  - the repository holds what the brief lists as deliverables where an examiner finds them from the README: workflows, runner, architecture diagram, template, prompt, the task list with links
+  - a demo script for the oral exam, rehearsed once: issues staged in each state, one short task run live, and a fallback (the laptop model, a recorded run) when the server or the network is out of reach
 
 ## Later, only if everything above is done
 - [ ] S11 — memory: finished tasks in Neo4j, used by the refine step, and a `search_past_tasks` MCP tool for the agent
