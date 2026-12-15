@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {"type": "string", "enum": ["done", "question", "stuck"]},
+    "summary": {"type": "string"},
+    "question": {"type": "string"},
+    "reason": {"type": "string"}
+  },
+  "required": ["verdict", "summary"],
+  "additionalProperties": false
+}

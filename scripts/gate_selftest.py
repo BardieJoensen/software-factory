@@ -143,6 +143,49 @@ def model_thinks_first(scratch: Path) -> None:
     edit_workflow(scratch, change)
 
 
+def edit_source(scratch: Path, name: str, old: str, new: str) -> None:
+    """Change one piece of the runner's code in the scratch copy."""
+    path = scratch / name
+    text = path.read_text()
+    assert old in text, f"the self-test no longer matches {name}"
+    path.write_text(text.replace(old, new, 1))
+
+
+def time_limit_ignored(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/agent.py",
+        "process.communicate(prompt, timeout=config.time_limit)",
+        "process.communicate(prompt, timeout=None)",
+    )
+
+
+def second_task_accepted(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/runs.py", "if running is not None:", "if False:")
+
+
+def non_owner_task_accepted(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/app.py", 'if body["author"] != config.owner:', "if False:")
+
+
+def done_without_change_accepted(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/runs.py",
+        'result.verdict == "done" and beyond_main == 0',
+        'result.verdict == "done" and beyond_main < 0',
+    )
+
+
+def agent_gets_the_runners_environment(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/config.py",
+        "return {name: environ[name] for name in INHERITED if name in environ}",
+        "return dict(environ)",
+    )
+
+
 def nothing(scratch: Path) -> None:
     pass
 
@@ -259,6 +302,36 @@ CASES = [
         "the model is not told to answer without thinking first",
     ),
     Case(
+        "the runner ignores the time limit",
+        time_limit_ignored,
+        "2",
+        "the runner did not stop the hanging agent",
+    ),
+    Case(
+        "the runner accepts a second task while one runs",
+        second_task_accepted,
+        "2",
+        "a second task was accepted while a run was active",
+    ),
+    Case(
+        "the runner accepts a task from someone who is not the owner",
+        non_owner_task_accepted,
+        "2",
+        "a task by a non-owner was not refused with 403",
+    ),
+    Case(
+        "the runner accepts done when the agent changed nothing",
+        done_without_change_accepted,
+        "2",
+        "a done verdict without a change was accepted",
+    ),
+    Case(
+        "the runner hands the agent a copy of its own environment",
+        agent_gets_the_runners_environment,
+        "2",
+        "the agent's environment holds the name",
+    ),
+    Case(
         "Docker is missing",
         nothing,
         "all",
@@ -324,8 +397,14 @@ def run_case(case: Case) -> str | None:
 
 
 def main() -> int:
+    """Run every case, or with `--only <text>` the cases whose name contains the text."""
+    only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
+    cases = [case for case in CASES if only is None or only in case.name]
+    if not cases:
+        print(f"gate self-test: no case has {only!r} in its name")
+        return 2
     failures = 0
-    for case in CASES:
+    for case in cases:
         problem = run_case(case)
         if problem is None:
             print(f"rejected  tier {case.tier:<3}  {case.name}")
@@ -333,9 +412,9 @@ def main() -> int:
             failures += 1
             print(f"NOT REJECTED  tier {case.tier:<3}  {case.name}\n  {problem}")
     if failures:
-        print(f"gate self-test: {failures} of {len(CASES)} defects got through")
+        print(f"gate self-test: {failures} of {len(cases)} defects got through")
         return 1
-    print(f"gate self-test: all {len(CASES)} defects rejected")
+    print(f"gate self-test: all {len(cases)} defects rejected")
     return 0
 
 
