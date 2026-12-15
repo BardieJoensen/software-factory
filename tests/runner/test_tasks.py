@@ -347,6 +347,34 @@ def test_the_agent_cannot_redirect_the_runners_git(start_runner: StartRunner, re
     )
 
 
+def test_a_symlink_at_dot_git_is_not_followed_and_does_not_stop_the_next_run(
+    start_runner: StartRunner, tmp_path: Path
+) -> None:
+    canary = tmp_path / "canary.txt"
+    canary.write_text("the canary\n")
+    runner = start_runner()
+
+    first = runner.run_task(14, "symlink-git", extra=f"fake-agent-target: {canary}")
+
+    assert first["status"] == "done", f"a symlink at .git broke the first run: {first}"
+    assert canary.read_text() == "the canary\n", "the runner wrote through the .git symlink"
+    second = runner.run_task(15, "done")
+    assert second["status"] == "done", f"a symlink at .git broke the next run: {second}"
+    assert not (runner.home / "work/.git").is_symlink(), "the .git symlink was left in place"
+    assert canary.read_text() == "the canary\n", "the next run wrote through the .git symlink"
+
+
+def test_a_named_pipe_at_dot_git_does_not_block_the_runner(start_runner: StartRunner) -> None:
+    runner = start_runner()
+
+    first = runner.run_task(16, "fifo-git", seconds=20)
+
+    assert first["status"] == "done", f"a named pipe at .git blocked the first run: {first}"
+    second = runner.run_task(17, "done", seconds=20)
+    assert second["status"] == "done", f"a named pipe at .git blocked the next run: {second}"
+    assert (runner.home / "work/.git").is_file(), "the .git pointer is not a file again"
+
+
 def test_a_secret_in_the_agents_answer_is_masked(start_runner: StartRunner) -> None:
     token = "value-of-oauth-token"
     runner = start_runner(CLAUDE_CODE_OAUTH_TOKEN=token)

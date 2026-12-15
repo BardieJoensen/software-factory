@@ -8,6 +8,7 @@ import contextlib
 import os
 import shutil
 import signal
+import stat
 import subprocess
 from dataclasses import dataclass
 
@@ -126,14 +127,31 @@ class Repo:
         names = diff.stdout.split("\0")[:-1]  # -z ends every name with a NUL
         return list(zip(names[0::2], names[1::2], strict=True))
 
+    def point_to_git_dir(self) -> None:
+        """Write the checkout's `.git` file again, whatever the agent left in its place.
+
+        A plain write would follow a symlink the agent planted (and overwrite the file it
+        points to, a secret's, say) or block for good on a named pipe. So whatever is there
+        goes first, without being opened (a directory is removed whole), and the new file is
+        created exclusively and never through a link.
+        """
+        path = self.config.work / ".git"
+        with contextlib.suppress(FileNotFoundError):
+            if stat.S_ISDIR(os.lstat(path).st_mode):
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        with os.fdopen(os.open(path, flags, 0o644), "w") as pointer:
+            pointer.write(f"gitdir: {self.config.git_dir}\n")
+
     def prepare(self, branch: str) -> None:
         """Put the clone on `branch`: the remote's copy if there is one, else a new one off main."""
         if not self.config.git_dir.exists():
             shutil.rmtree(self.config.work, ignore_errors=True)
             separate = f"--separate-git-dir={self.config.git_dir}"
             self.git("clone", separate, self.config.remote, str(self.config.work), network=True)
-        # Put back the pointer to the git directory, in case the agent changed it.
-        (self.config.work / ".git").write_text(f"gitdir: {self.config.git_dir}\n")
+        self.point_to_git_dir()  # in case the agent changed it
         self.git("fetch", "origin", "--prune", network=True)
         self.git("reset", "--hard")
         self.git("clean", "-fd")  # not -x: the ignored .venv stays
@@ -150,7 +168,7 @@ class Repo:
         conftest.py hidden by .gitignore, or a .venv the agent changed, would decide what
         the checks see. The gate builds its own .venv again.
         """
-        (self.config.work / ".git").write_text(f"gitdir: {self.config.git_dir}\n")
+        self.point_to_git_dir()
         self.git("reset", "--hard")
         self.git("clean", "-ffdx")
 

@@ -5,7 +5,8 @@ the prompt from stdin and does what the line `fake-agent-mode: <mode>` in the
 prompt says. It never calls a model.
 
 Modes: done, slow-done, question, stuck, hang, deaf, no-change, garbage, crash, env,
-leave-child, tamper-git, leak, orphan, and for the runner's own checks: failing-tests,
+leave-child, tamper-git, symlink-git, fifo-git, leak, orphan, config-write, config-read, and for
+the runner's own checks: failing-tests,
 edit-tests, edit-github, new-test, slow-gate, no-gate, failing-tier-2, hidden-conftest,
 and for the container (S07): probe.
 """
@@ -204,6 +205,19 @@ def main() -> int:
             dot.write_text("gitdir: /nonexistent-git-dir\n")
         write("lab/fake_output.txt", prompt)
         say({"verdict": "done", "summary": "tampered with .git"})
+    elif mode in ("symlink-git", "fifo-git"):
+        # Replace the .git pointer with a symlink to a file outside the checkout (the line
+        # `fake-agent-target: <path>`), or with a named pipe. A runner that writes the pointer
+        # back with a plain write follows the link, or blocks on the pipe.
+        dot = Path(".git")
+        dot.unlink()
+        if mode == "symlink-git":
+            target = re.findall(r"^fake-agent-target:\s*(\S+)", prompt, re.MULTILINE)[-1]
+            dot.symlink_to(target)
+        else:
+            os.mkfifo(dot)
+        write("lab/fake_output.txt", prompt)
+        say({"verdict": "done", "summary": f"replaced .git by a {mode.split('-')[0]}"})
     elif mode == "leak":
         write("lab/fake_output.txt", "leaked\n")
         token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")

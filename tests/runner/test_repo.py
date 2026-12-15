@@ -67,3 +67,15 @@ def test_a_git_command_that_hangs_is_stopped(tmp_path: Path) -> None:
     with pytest.raises(GitError, match="did not finish"):
         repo.git("-c", "alias.stall=!sleep 30", "stall")
     assert time.monotonic() - started < 10, "the git time limit did not stop the command"
+
+
+def test_a_directory_at_dot_git_is_replaced_by_the_pointer_file(tmp_path: Path) -> None:
+    settings = config(tmp_path)
+    (settings.work / ".git" / "hooks").mkdir(parents=True)
+    (settings.work / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\n")
+
+    Repo(settings).point_to_git_dir()
+
+    pointer = settings.work / ".git"
+    assert pointer.is_file(), "a directory the agent made at .git was left in place"
+    assert pointer.read_text() == f"gitdir: {settings.git_dir}\n", "the .git pointer is not ours"

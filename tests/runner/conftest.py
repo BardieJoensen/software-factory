@@ -178,12 +178,13 @@ class Runner:
         comments: list[dict[str, str]] | None = None,
         secret: str | None = "",
         body: dict[str, Any] | None = None,
+        extra: str = "",
     ) -> httpx.Response:
         task = body or {
             "issue": issue,
             "title": title,
             "author": author,
-            "spec": f"Do the thing. SPEC-MARKER\n\nfake-agent-mode: {mode}\n",
+            "spec": f"Do the thing. SPEC-MARKER\n\n{extra}\nfake-agent-mode: {mode}\n",
             "comments": comments or [],
         }
         return httpx.post(self.url + "/tasks", json=task, headers=self.headers(secret), timeout=5)
