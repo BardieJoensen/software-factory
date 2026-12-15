@@ -481,11 +481,12 @@ def proxy_and_network_shared_by_all_homes(scratch: Path) -> None:
 
 
 def network_not_internal(scratch: Path) -> None:
+    """The old code: a plain `docker network create` (Docker refuses `isolated` without it)."""
     edit_source(
         scratch,
         "factory/runner/container.py",
-        '"network", "create", "--internal",',
-        '"network", "create",',
+        '"--internal",\n            "-o", "com.docker.network.bridge.gateway_mode_ipv4=isolated", ',
+        "",
     )
 
 
