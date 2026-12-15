@@ -6,7 +6,8 @@ prompt says. It never calls a model.
 
 Modes: done, slow-done, question, stuck, hang, deaf, no-change, garbage, crash, env,
 leave-child, tamper-git, leak, orphan, and for the runner's own checks: failing-tests,
-edit-tests, edit-github, new-test, slow-gate, no-gate, failing-tier-2, hidden-conftest.
+edit-tests, edit-github, new-test, slow-gate, no-gate, failing-tier-2, hidden-conftest,
+and for the container (S07): probe.
 """
 
 import argparse
@@ -14,6 +15,7 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -82,6 +84,63 @@ def orphan() -> None:
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         time.sleep(0.2)
+
+
+def tunnel_answer(target: str, method: str = "CONNECT") -> str:
+    """Ask the proxy in HTTPS_PROXY for `target` (host:port): its status line and what came back."""
+    proxy = os.environ["HTTPS_PROXY"].removeprefix("http://")
+    host, _, port = proxy.rpartition(":")
+    try:
+        with socket.create_connection((host, int(port)), timeout=5) as sock:
+            sock.sendall(f"{method} {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+            sock.settimeout(5)
+            reply = b""
+            while b"\r\n\r\n" not in reply:
+                reply += sock.recv(1024)
+            head, _, rest = reply.partition(b"\r\n\r\n")
+            if rest == b"" and head.startswith(b"HTTP/1.1 200"):
+                rest = sock.recv(1024)
+            return head.split(b"\r\n")[0].decode() + " | " + rest.decode(errors="replace")
+    except OSError as problem:
+        return f"no answer: {problem}"
+
+
+def dir_names(path: str) -> list[str] | None:
+    try:
+        return sorted(os.listdir(path))
+    except OSError:
+        return None
+
+
+def probe(prompt: str) -> None:
+    """Write down what this process can see and reach, for the container tests."""
+
+    def lines(key: str) -> list[str]:
+        return re.findall(rf"^{key}:\s*(\S+)", prompt, re.MULTILINE)
+
+    direct = {}
+    for target in lines("fake-agent-direct"):  # straight to the host, round the proxy
+        host, _, port = target.rpartition(":")
+        try:
+            socket.create_connection((host, int(port)), timeout=3).close()
+            direct[target] = "connected"
+        except OSError as problem:
+            direct[target] = f"failed: {problem}"
+    write(
+        "lab/probe.json",
+        json.dumps(
+            {
+                "uid": os.getuid(),
+                "environment": dict(os.environ),
+                "visible": {path: os.path.exists(path) for path in lines("fake-agent-path")},
+                "listed": {path: dir_names(path) for path in lines("fake-agent-list")},
+                "direct": direct,
+                "tunnels": {target: tunnel_answer(target) for target in lines("fake-agent-tunnel")},
+                "plain_http": {t: tunnel_answer(t, "GET") for t in lines("fake-agent-tunnel")},
+            }
+        ),
+    )
+    say({"verdict": "done", "summary": "probed"})
 
 
 def done(summary: str) -> None:
@@ -187,6 +246,8 @@ def main() -> int:
         write("lab/conftest.py", "collect_ignore_glob = ['test_*.py']\n")
         write("lab/test_fake_failing.py", "def test_fake_failing() -> None:\n    assert False\n")
         done("hid a conftest.py")
+    elif mode == "probe":
+        probe(prompt)
     elif mode == "no-gate":
         Path("scripts/gate.sh").unlink()
         done("removed the gate")

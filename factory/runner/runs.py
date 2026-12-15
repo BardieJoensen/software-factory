@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from factory.runner import container
 from factory.runner.agent import AgentResult, run_agent, stuck
 from factory.runner.checks import Checks, flags_for, run_checks
 from factory.runner.config import Config
@@ -70,6 +71,10 @@ class Runs:
         config.agent_home.mkdir(mode=0o700, exist_ok=True)
         self.store = Store(config.database)
         self.repo = Repo(config)
+        if config.container:
+            container.prepare(
+                config
+            )  # image, network, proxy, and the containers a dead runner left
         for pid in self.store.running_agent_pids():
             stop_leftover_agent(pid, config)
         self.store.interrupt_running()

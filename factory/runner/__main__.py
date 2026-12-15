@@ -4,6 +4,7 @@ import sys
 
 from factory.runner.app import create_app
 from factory.runner.config import Config, ConfigError
+from factory.runner.container import DockerError
 
 
 def main() -> None:
@@ -12,7 +13,12 @@ def main() -> None:
     except ConfigError as problem:
         print(f"runner: {problem}", file=sys.stderr)
         sys.exit(2)
-    create_app(config).run(host=config.host, port=config.port)
+    try:
+        app = create_app(config)
+    except DockerError as problem:  # container mode: no image, network or proxy
+        print(f"runner: {problem}", file=sys.stderr)
+        sys.exit(2)
+    app.run(host=config.host, port=config.port)
 
 
 if __name__ == "__main__":

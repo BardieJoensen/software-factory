@@ -341,7 +341,12 @@ def done_without_change_accepted(scratch: Path) -> None:
 
 
 def checks_skip_tier_2(scratch: Path) -> None:
-    edit_source(scratch, "factory/runner/checks.py", 'TIERS = ["1", "2"]', 'TIERS = ["1"]')
+    edit_source(
+        scratch,
+        "factory/runner/checks.py",
+        "for tier in config.check_tiers:",
+        'for tier in ["1"]:',
+    )
 
 
 def checks_see_uncommitted_files(scratch: Path) -> None:
@@ -408,6 +413,47 @@ def runners_git_reads_global_config(scratch: Path) -> None:
         "factory/runner/repo.py",
         '"GIT_CONFIG_GLOBAL": "/dev/null",',
         "",
+    )
+
+
+def proxy_allows_everything(scratch: Path) -> None:
+    edit_source(
+        scratch, "factory/runner/proxy.py", "if words[1].lower() not in ALLOWED:", "if False:"
+    )
+
+
+def agent_container_runs_as_root(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/container.py",
+        'f"{uid}:{gid}",\n        "--init"',
+        '"0:0",\n        "--init"',
+    )
+
+
+def timed_out_container_left_running(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/agent.py", "        container.kill(name)", "        pass")
+
+
+def agent_container_gets_the_token_of_the_checks(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/checks.py", "agent=False", "agent=True")
+
+
+def container_mounts_the_home(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/container.py",
+        "    flags += mount(config.claude_config)",
+        "    flags += mount(config.claude_config) + mount(Path.home())",
+    )
+
+
+def container_on_the_default_network(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/container.py",
+        '"--network", NETWORK, "--workdir"',
+        '"--network", "bridge", "--workdir"',
     )
 
 
@@ -705,6 +751,42 @@ CASES = [
         runners_git_uses_the_checkouts_git,
         "2",
         "the agent's change to .git broke the run",
+    ),
+    Case(
+        "the agent's container reaches a host outside the allowlist (the proxy allows everything)",
+        proxy_allows_everything,
+        "2",
+        "the proxy tunnelled to a host outside the allowlist",
+    ),
+    Case(
+        "the agent's container runs as root",
+        agent_container_runs_as_root,
+        "2",
+        "the agent's container is started as root",
+    ),
+    Case(
+        "the runner leaves a timed-out agent's container running",
+        timed_out_container_left_running,
+        "2",
+        "the runner leaves a timed-out agent's container running",
+    ),
+    Case(
+        "the checks' container gets the model token",
+        agent_container_gets_the_token_of_the_checks,
+        "2",
+        "the checks' container got the model token",
+    ),
+    Case(
+        "the agent's container mounts the developer's home",
+        container_mounts_the_home,
+        "2",
+        "the container mounts more than the checkout",
+    ),
+    Case(
+        "the agent's container is on the default network, not the internal one",
+        container_on_the_default_network,
+        "2",
+        "the container is not on the internal network",
     ),
     Case(
         "Docker is missing",

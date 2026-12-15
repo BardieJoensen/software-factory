@@ -10,6 +10,9 @@ from pathlib import Path
 # Everything else, the runner's secret and tokens above all, stays behind.
 INHERITED = ["PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR"]
 REQUIRED = ["FACTORY_OWNER", "RUNNER_SECRET", "RUNNER_REMOTE"]
+MODES = ["host", "container"]
+# What the agent's container may reach: the model's API and the Python package index.
+DEFAULT_PROXY_ALLOW = "api.anthropic.com:443,pypi.org:443,files.pythonhosted.org:443"
 
 
 class ConfigError(Exception):
@@ -43,6 +46,15 @@ class Config:
     port: int
     git_timeout: int = 120  # seconds any one git command may take; a stalled fetch ends here
     check_limit: int = 900  # seconds each of the runner's checks (one gate tier) may take
+    agent_mode: str = "host"  # host: a process of the developer's user. container: S07
+    proxy_allow: str = DEFAULT_PROXY_ALLOW  # host:port the container's proxy tunnels to
+    agent_memory: str = "4g"  # memory limit of each container
+    agent_mounts: tuple[str, ...] = ()  # extra host paths, read-only at the same path
+    check_tiers: tuple[str, ...] = ("1", "2")  # which tiers of the gate the runner runs
+
+    @property
+    def container(self) -> bool:
+        return self.agent_mode == "container"
 
     @property
     def work(self) -> Path:
@@ -75,6 +87,13 @@ class Config:
         missing = [name for name in REQUIRED if not environ.get(name)]
         if missing:
             raise ConfigError("missing environment variable: " + ", ".join(missing))
+        mode = environ.get("RUNNER_AGENT_MODE") or "host"
+        if mode not in MODES:
+            raise ConfigError(f"RUNNER_AGENT_MODE must be one of {', '.join(MODES)}, not {mode!r}")
+        tiers = tuple((environ.get("RUNNER_CHECK_TIERS") or "1,2").split(","))
+        if not set(tiers) <= {"1", "2"}:
+            raise ConfigError(f"RUNNER_CHECK_TIERS must list tiers 1 and 2, not {tiers!r}")
+        mounts = tuple(m for m in (environ.get("RUNNER_AGENT_MOUNTS") or "").split(",") if m)
         default_home = Path.home() / ".local/share/software-factory/runner"
         return Config(
             owner=environ["FACTORY_OWNER"],
@@ -90,4 +109,9 @@ class Config:
             host=environ.get("RUNNER_HOST", "127.0.0.1"),
             port=_number(environ, "RUNNER_PORT", 8377),
             check_limit=_number(environ, "RUNNER_CHECK_LIMIT", 900),
+            agent_mode=mode,
+            proxy_allow=environ.get("RUNNER_PROXY_ALLOW") or DEFAULT_PROXY_ALLOW,
+            agent_memory=environ.get("RUNNER_AGENT_MEMORY") or "4g",
+            agent_mounts=mounts,
+            check_tiers=tiers,
         )
