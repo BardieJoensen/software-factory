@@ -40,7 +40,7 @@ To run the agent and its checks in a container instead of as your user, add to `
 RUNNER_AGENT_MODE=container
 ```
 
-The first start builds the `factory-agent` image (about a minute) and starts the `factory-agent-proxy` container on the `factory-agents` network. If Claude Code needs a host the proxy refuses, the runner's log shows the 403; add the host to `RUNNER_PROXY_ALLOW` (comma-separated `host:port`). Run one task in container mode before the demo.
+The first start builds the `factory-agent` image (about a minute) and starts the proxy container `factory-agent-proxy-<id>` on the internal network `factory-agents-<id>` (`<id>` is a short hash of the runner's home). In container mode the runner's own checks run tier 1 of the gate only, because the container has no Docker for tier 2; CI runs the full gate on the pull request. Each container starts with an empty HOME, so every task's checks download the project's packages again (about a minute). If Claude Code needs a host the proxy refuses, the runner's log shows the 403; add the host to `RUNNER_PROXY_ALLOW` (comma-separated `host:port`). Run one task in container mode before the demo.
 
 ## 4. One firewall rule
 

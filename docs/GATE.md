@@ -66,6 +66,12 @@ Not in the gate, run by hand and recorded:
 | The checks' container gets the model token | the token is passed to every container | tier 2 |
 | The agent's container mounts the developer's home | an extra mount of `Path.home()` | tier 2 |
 | The agent's container is on the default network | `--network` names the bridge | tier 2 |
+| The runner writes the checkout's `.git` pointer through a link the agent planted, over a file outside the checkout (found by the S07 Opus review) | the pointer is written with a plain `write_text` | tier 2 |
+| A test's runner and the live runner share one proxy, one network and the run names, so one reconfigures the other's proxy | the home's hash is dropped from the names | tier 2 |
+| The agents' network has a route out | the network is created without `--internal` | tier 2 |
+| The checks' container can write the agent's config directory | the config directory is mounted into every container | tier 2 |
+| A file one run left in the agent's config directory (a CLAUDE.md, a hook) steers the next run | the directory is not emptied before a run | tier 2 |
+| A container whose `docker kill` failed keeps running | the removal after the kill is skipped | tier 2 |
 | A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
 | The runner ignores the time limit | the limit is dropped from the agent's wait | tier 2 |
 | The runner accepts a second task while one runs | the busy check is removed | tier 2 |
@@ -102,8 +108,11 @@ Not in the gate, run by hand and recorded:
 - A `Waiting for you` label set by hand on an issue with no factory comment: any owner comment counts as the answer.
 - When GitHub refuses a pull request, n8n 2.46.4's GitHub node keeps only its own general message; GitHub's reason is only in the n8n execution.
 - **In host mode, code the agent wrote runs as the developer's user** (S06 checks, and the agent's own `uv run pytest`). It can read the runner's env file and, through `/proc`, the runner's environment, which holds the GitHub token. Container mode (S07) closes this; host mode stays the default until the container has run one live task.
-- In container mode: the real Claude Code inside the container (read-only root, tmpfs HOME, the proxy) is tested only by a live task; the gate's tests use the fake agent. The container still reaches the model's API, so the agent can send the checkout to it, which is the point of the model. Code in the checkout runs with the developer's uid number and can write the checkout and the agent's config directory. The checks run tier 1 only; a factory task that changes the runner is checked by CI on its pull request, not by the runner. The proxy checks the host name and port, not what is said through the tunnel.
-- Two tier 2 runs at once clash on the container and proxy names; the gate is run one at a time.
+- In container mode: the real Claude Code inside the container (read-only root, tmpfs HOME, the proxy) is tested only by a live task; the gate's tests use the fake agent. The container still reaches the model's API, so the agent can send the checkout to it, which is the point of the model. Real Claude Code starting from an emptied config directory (in both modes, D058) is likewise tested only live. Code in the checkout runs with the developer's uid number and can write the checkout; in the agent's container it can also write the agent's config directory, which is emptied before every run and not mounted into the checks' container. The checks run tier 1 only by default; a factory task that changes the runner is checked by CI on its pull request, not by the runner. The proxy checks the host name and port, not what is said through the tunnel.
+- The proxy, the network and the run containers are named after the runner home (D058), so a test no longer touches the live runner's. Two gate runs at once on one checkout share a home; that is not tested, and the gate is run one at a time.
+- The proxy serves 64 connections at once and answers 503 beyond. The cap counts every connection, a refused request included, not only open tunnels. The cap and the bytes a client sends right after its CONNECT are tested in `tests/runner/test_proxy.py`; neither has a planted-defect case.
+- The runner never removes its own proxy and network: they stay between runs, and only the tests' teardown removes theirs. An existing network of the home's name that is not internal is refused with an error, not recreated.
+- In container mode the checks' `uv` cache lives in the container's tmpfs HOME, so every run downloads the project's packages again.
 - The runner trusts the branch's own `scripts/gate.sh`. A change to it, or to what decides how tests run, is flagged (D054), not refused.
 - The checks run tiers 1 and 2 of the target repository's gate; tier 3 is not run by the runner. The real gate's `uv` setup in the agent's HOME (network, cache) is tested only live: the gate's tests use a small seeded gate.
 - A `Flagged` label stays on a pull request after a later run that is not flagged; the body of a pull request is written once, when it is opened, so a task sent back shows its later checks only in the issue comment.

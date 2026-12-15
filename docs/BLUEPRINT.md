@@ -54,7 +54,7 @@ Components, named as in the code:
 - `factory/n8n/`: workflows `refine`, `start-task`, `collect-results`, `track-prs`, `review-pr`.
 - `factory/prompts/`: the specification template and the versioned prompts for the AI step and the AI review.
 - `factory/runner/`: the runner. HTTP API, task state, git work, agent start, checks, metrics.
-- `factory/sandbox/`: the agent's container image and the allowlisting proxy.
+- `factory/agent-image/`, `factory/runner/container.py`, `factory/runner/proxy.py`: the agent's container image, the container commands and the allowlisting proxy (named `factory/sandbox/` in the first plan; D058).
 - `lab/`: the product, with its own tests.
 - `tests/fakes/`: a fake GitHub API, a fake Ollama and a fake agent, so the whole loop runs in the gate without tokens or a model.
 
