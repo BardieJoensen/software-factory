@@ -1,0 +1,686 @@
+{
+  "id": "factory-track-prs",
+  "name": "Factory: track pull requests",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a4000000-0000-4000-8000-000000000001",
+      "name": "Every 2 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000002",
+      "name": "Run by hand",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000003",
+      "name": "Get all issues",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "repository",
+        "operation": "getIssues",
+        "returnAll": true,
+        "getRepositoryIssuesFilters": {
+          "state": "all"
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000004",
+      "name": "Only issues written by the owner",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c4000000-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.user?.login ?? '' }}",
+              "rightValue": "BardieJoensen",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "c4000000-0000-4000-8000-000000000002",
+              "leftValue": "={{ $json.pull_request }}",
+              "rightValue": "",
+              "operator": {
+                "type": "object",
+                "operation": "notExists",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000005",
+      "name": "Closed, but not Done",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c4000000-0000-4000-8000-000000000003",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "closed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "c4000000-0000-4000-8000-000000000004",
+              "leftValue": "={{ $json.labels }}",
+              "rightValue": "",
+              "operator": {
+                "type": "array",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c4000000-0000-4000-8000-000000000005",
+              "leftValue": "={{ $json.labels.map(l => l.name) }}",
+              "rightValue": "Done",
+              "operator": {
+                "type": "array",
+                "operation": "notContains",
+                "rightType": "any"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000006",
+      "name": "Label: Done",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        -100
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $json.number }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Done"
+            }
+          ]
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000007",
+      "name": "Get pull requests",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        780,
+        200
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "repository",
+        "operation": "getPullRequests",
+        "returnAll": true,
+        "getRepositoryPullRequestsFilters": {
+          "state": "all"
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000008",
+      "name": "Only pull requests opened by the owner",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c4000000-0000-4000-8000-000000000006",
+              "leftValue": "={{ $json.user?.login ?? '' }}",
+              "rightValue": "BardieJoensen",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000009",
+      "name": "Link the pull request to its issue",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1300,
+        200
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d4000000-0000-4000-8000-000000000001",
+              "name": "pull_request",
+              "type": "number",
+              "value": "={{ $json.number }}"
+            },
+            {
+              "id": "d4000000-0000-4000-8000-000000000002",
+              "name": "issue",
+              "type": "number",
+              "value": "={{ $('Only issues written by the owner').all().map(i => i.json).find(i => 'issue-' + i.number === $json.head?.ref)?.number ?? 0 }}"
+            },
+            {
+              "id": "d4000000-0000-4000-8000-000000000003",
+              "name": "issue_open",
+              "type": "boolean",
+              "value": "={{ $('Only issues written by the owner').all().map(i => i.json).find(i => 'issue-' + i.number === $json.head?.ref)?.state === 'open' }}"
+            },
+            {
+              "id": "d4000000-0000-4000-8000-000000000004",
+              "name": "issue_building",
+              "type": "boolean",
+              "value": "={{ ($('Only issues written by the owner').all().map(i => i.json).find(i => 'issue-' + i.number === $json.head?.ref)?.labels ?? []).some(l => l.name === 'Building') }}"
+            },
+            {
+              "id": "d4000000-0000-4000-8000-000000000005",
+              "name": "newest",
+              "type": "boolean",
+              "value": "={{ $('Only pull requests opened by the owner').all().every(p => p.json.head?.ref !== $json.head?.ref || p.json.number <= $json.number) }}"
+            },
+            {
+              "id": "d4000000-0000-4000-8000-000000000006",
+              "name": "finished",
+              "type": "boolean",
+              "value": "={{ $json.state === 'closed' }}"
+            },
+            {
+              "id": "d4000000-0000-4000-8000-000000000007",
+              "name": "by_the_factory",
+              "type": "boolean",
+              "value": "={{ String($json.body ?? '').startsWith('<!-- factory:pr -->') }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000010",
+      "name": "The newest pull request of an open task",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c4000000-0000-4000-8000-000000000007",
+              "leftValue": "={{ $json.issue }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            },
+            {
+              "id": "c4000000-0000-4000-8000-000000000008",
+              "leftValue": "={{ $json.issue_open }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c4000000-0000-4000-8000-000000000009",
+              "leftValue": "={{ $json.newest }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000011",
+      "name": "Merged or closed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1820,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c4000000-0000-4000-8000-000000000010",
+              "leftValue": "={{ $json.finished }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000012",
+      "name": "Label: Done and close",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        2080,
+        100
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $json.issue }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Done"
+            }
+          ],
+          "state": "closed"
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000013",
+      "name": "Building, with a pull request opened by hand",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c4000000-0000-4000-8000-000000000011",
+              "leftValue": "={{ $json.issue_building }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c4000000-0000-4000-8000-000000000012",
+              "leftValue": "={{ $json.by_the_factory }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4000000-0000-4000-8000-000000000014",
+      "name": "Label: Your QA",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        2340,
+        300
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $json.issue }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Your QA"
+            }
+          ]
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 minutes": {
+      "main": [
+        [
+          {
+            "node": "Get all issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run by hand": {
+      "main": [
+        [
+          {
+            "node": "Get all issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get all issues": {
+      "main": [
+        [
+          {
+            "node": "Only issues written by the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only issues written by the owner": {
+      "main": [
+        [
+          {
+            "node": "Closed, but not Done",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get pull requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Closed, but not Done": {
+      "main": [
+        [
+          {
+            "node": "Label: Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get pull requests": {
+      "main": [
+        [
+          {
+            "node": "Only pull requests opened by the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only pull requests opened by the owner": {
+      "main": [
+        [
+          {
+            "node": "Link the pull request to its issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Link the pull request to its issue": {
+      "main": [
+        [
+          {
+            "node": "The newest pull request of an open task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The newest pull request of an open task": {
+      "main": [
+        [
+          {
+            "node": "Merged or closed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merged or closed?": {
+      "main": [
+        [
+          {
+            "node": "Label: Done and close",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Building, with a pull request opened by hand",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Building, with a pull request opened by hand": {
+      "main": [
+        [
+          {
+            "node": "Label: Your QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 300
+  },
+  "pinData": {}
+}

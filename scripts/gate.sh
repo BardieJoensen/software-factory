@@ -31,6 +31,17 @@ tier1() {
   uv run ruff check .
   uv run ruff format --check .
   uv run pytest -q tests/static
+  lab_tests
+}
+
+# The product's own tests, once the factory has written Python code in lab/.
+lab_tests() {
+  if git ls-files --cached --others --exclude-standard -- 'lab/*.py' | grep -q .; then
+    echo "gate: the lab's own tests"
+    uv run pytest -q lab
+  else
+    echo "gate: lab/ has no Python code yet"
+  fi
 }
 
 tier2() {

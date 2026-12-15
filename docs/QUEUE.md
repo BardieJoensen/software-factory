@@ -19,12 +19,13 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - live: one real issue refined on the developer's n8n
 
 ## Next
-- [ ] S03 — basic A, the rest of the loop: an approved task becomes `Building`, a pull request on `issue-N` becomes `Your QA`, a merge becomes `Done`
-  - tier 3: `start-task` takes one `Approved` task and leaves a second one waiting while one is `Building`
-  - tier 3: `track-prs` links a pull request to its issue by branch name and sets `Your QA`, then `Done` on merge or close
-  - tier 3: with several `Approved` tasks, the oldest is taken first (the fake GitHub lists newest first, as GitHub does)
-  - tier 3: an issue closed by the developer in any state (dropped from `Stuck`, for example) gets `Done`; a pull request closed without a merge also ends in `Done`
-  - tier 1 runs the lab's own tests once `lab/` has a package
+- [ ] S03 — basic A, the rest of the loop: an approved task becomes `Building`, a pull request on `issue-N` becomes `Your QA`, a merge becomes `Done` — built 2026-12-15, live step open (D035–D038)
+  - `start-task` takes one `Approved` task and leaves the others waiting while one is `Building` → tier 3 `test_the_oldest_approved_task_becomes_building`, `test_only_one_task_is_started`, `test_a_task_waits_while_another_is_building`, `test_a_strangers_task_is_never_started`
+  - with several `Approved` tasks, the oldest (lowest number) is taken first, although the fake GitHub lists newest first as GitHub does → tier 3 `test_the_oldest_approved_task_becomes_building`; self-test "start-task takes the newest approved task"
+  - `track-prs` links a pull request to its issue by branch name (`issue-N` exactly, the newest pull request per branch) and sets `Your QA`; a merge or a close sets `Done` and closes the issue → tier 3 `test_a_pull_request_moves_a_building_task_to_your_qa`, `test_a_merge_makes_the_task_done_and_closes_it`, `test_a_pull_request_closed_without_a_merge_also_ends_in_done`, `test_only_the_newest_pull_request_of_a_task_counts`
+  - an issue the developer closes in any state gets `Done` → tier 3 `test_an_issue_the_developer_closed_gets_done`
+  - only the owner's issues and pull requests count; the factory's own pull requests and tasks sent back from QA are left alone; a second run writes nothing → tier 3 `test_only_the_owners_pull_requests_and_issues_count`, `test_the_factorys_own_pull_request_is_left_to_the_factory`, `test_nothing_else_is_touched`, `test_a_second_run_changes_nothing`; tier 1 lint (pull requests read without the owner filter)
+  - tier 1 runs the lab's own tests once `lab/` has Python code → self-test "a lab test fails"
   - live: the first lab task goes through with the agent started by hand
 - [ ] S04 — basic B, the runner: n8n hands over a task and gets back done, question or stuck without the developer [xreview]
   - tier 2: `POST /tasks` answers at once; the work happens on branch `issue-N`; the branch is pushed; `GET /results` returns the verdict
@@ -52,7 +53,7 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - tier 2: each run records first-run success, questions, stuck, flags, duration, cost and turns
   - `factory-metrics` prints a table and writes the file the report uses; a unit test covers the totals
   - optional and small: a push through ntfy when a task reaches `Waiting for you` or `Stuck`
-- [ ] S09 — AI review: each new pull request gets a review against the task's acceptance criteria as a comment
+- [ ] S09 — DROPPED 2026-12-15 by the cut line (D024, D039): S05 was not live by Mon 14 Dec. AI review: each new pull request gets a review against the task's acceptance criteria as a comment
   - tier 3: a new pull request gets exactly one review comment, built from the issue's criteria and the diff
   - the review runs on a different model from the coding agent and never changes a label
   - live: reviews posted on at least two real pull requests

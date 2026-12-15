@@ -39,6 +39,10 @@ Not in the gate, run by hand and recorded:
 | A stranger forges the factory's comment | the marker counts as the factory's whoever wrote the comment | tier 3 |
 | A failed model call strands the task in `Refining` | the AI chain's error output is disconnected | tier 3 |
 | The model thinks its token budget away and the answer is cut off (a real defect: found by `scripts/eval-prompt.sh`, 0 of 13 tasks passed) | the `think` option is removed from the first model's node | tier 3 |
+| `start-task` takes the newest approved task, not the oldest | the sort in `Choose the next task` is reversed | tier 3 |
+| `start-task` starts a second task while one is `Building` | the "nothing is building" condition is removed | tier 3 |
+| `track-prs` acts on a stranger's pull request | the owner filter on pull requests compares a constant | tier 1 and tier 3 |
+| A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
 | Docker is missing, or its daemon does not answer | the command is hidden from, or broken on, the gate's PATH | exit 2 before any tier |
 
 `scripts/gate-selftest.sh` injects each defect into a scratch copy and requires the gate to fail with the failing assertion's own evidence in the output and the expected exit code. A test's name is not accepted as evidence: it is also printed when the test breaks for an unrelated reason. When a real defect gets past the gate, add it here as a new row.
@@ -53,5 +57,7 @@ Not in the gate, run by hand and recorded:
 - Only the first 100 comments of an issue are read. A crash between `Refining` and the comment is repaired after 60 minutes, not at once.
 - A comment written while the model is working on that same task lands before the new specification and does not start another round. Comment again.
 - The quality of the AI step's output. `scripts/eval-prompt.sh` catches regressions against its criteria; whether a specification is good is the developer's call at `Ready for approval`.
+- A task sent back from `Your QA` whose pull request was opened by hand (basic A, before the runner existed) goes back to `Your QA` within two minutes of reaching `Building`, because `track-prs` cannot tell that run from a hand-started one. The factory's own pull requests carry the marker `<!-- factory:pr -->` and are left alone. Send such a task back by closing the pull request and approving again.
+- `track-prs` reads every pull request and every issue on each run. That is fine at this project's size (tens), not at hundreds.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.
 - The sandbox's network rule is tested from inside the container in S07; a misconfigured host firewall is not.

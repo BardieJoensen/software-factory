@@ -21,10 +21,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 REFINE = Path("factory/n8n/refine.json")
+START_TASK = Path("factory/n8n/start-task.json")
+TRACK_PRS = Path("factory/n8n/track-prs.json")
 
 
-def edit_workflow(scratch: Path, change: Callable[[dict], None]) -> None:
-    path = scratch / REFINE
+def edit_workflow(
+    scratch: Path, change: Callable[[dict], None], workflow_file: Path = REFINE
+) -> None:
+    path = scratch / workflow_file
     workflow = json.loads(path.read_text())
     change(workflow)
     path.write_text(json.dumps(workflow, indent=2))
@@ -143,6 +147,48 @@ def model_thinks_first(scratch: Path) -> None:
     edit_workflow(scratch, change)
 
 
+def newest_task_first(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        assignments = node(workflow, "Choose the next task")["parameters"]["assignments"]
+        approved = next(a for a in assignments["assignments"] if a["name"] == "approved")
+        assert "(a, b) => a - b" in approved["value"], "the self-test no longer matches start-task"
+        approved["value"] = approved["value"].replace("(a, b) => a - b", "(a, b) => b - a")
+
+    edit_workflow(scratch, change, START_TASK)
+
+
+def starts_while_building(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        conditions = node(workflow, "Nothing is building and a task is approved")["parameters"]
+        kept = [
+            c
+            for c in conditions["conditions"]["conditions"]
+            if c["leftValue"] != "={{ $json.building }}"
+        ]
+        assert len(kept) == 1, "the self-test no longer matches start-task"
+        conditions["conditions"]["conditions"] = kept
+
+    edit_workflow(scratch, change, START_TASK)
+
+
+def strangers_pull_request(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        conditions = node(workflow, "Only pull requests opened by the owner")["parameters"]
+        conditions["conditions"]["conditions"][0]["leftValue"] = "BardieJoensen"
+
+    edit_workflow(scratch, change, TRACK_PRS)
+
+
+def failing_lab_test(scratch: Path) -> None:
+    tests = scratch / "lab" / "tests"
+    tests.mkdir(parents=True)
+    (scratch / "lab" / "__init__.py").write_text("")
+    (tests / "__init__.py").write_text("")
+    (tests / "test_planted.py").write_text(
+        "def test_planted() -> None:\n    assert False, 'the planted lab test failed'\n"
+    )
+
+
 def nothing(scratch: Path) -> None:
     pass
 
@@ -257,6 +303,36 @@ CASES = [
         model_thinks_first,
         "3",
         "the model is not told to answer without thinking first",
+    ),
+    Case(
+        "start-task takes the newest approved task (loop)",
+        newest_task_first,
+        "3",
+        "the oldest approved task was not taken",
+    ),
+    Case(
+        "start-task starts a second task while one is building (loop)",
+        starts_while_building,
+        "3",
+        "a second task was started while one is Building",
+    ),
+    Case(
+        "track-prs reads pull requests without the owner filter (static)",
+        strangers_pull_request,
+        "1",
+        "Get pull requests: reads issues but has no filter on the owner's login",
+    ),
+    Case(
+        "track-prs acts on a stranger's pull request (loop)",
+        strangers_pull_request,
+        "3",
+        "issue 23 was relabelled",
+    ),
+    Case(
+        "a lab test fails (static)",
+        failing_lab_test,
+        "1",
+        "the planted lab test failed",
     ),
     Case(
         "Docker is missing",

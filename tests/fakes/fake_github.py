@@ -19,6 +19,8 @@ app = Flask(__name__)
 ISSUES: dict[int, dict[str, Any]] = {}
 # number -> comments
 COMMENTS: dict[int, list[dict[str, Any]]] = {}
+# number -> pull request, in the shape GitHub returns
+PULLS: dict[int, dict[str, Any]] = {}
 # every write, in order: {"issue": n, "action": "labels" | "comment", ...}
 LOG: list[dict[str, Any]] = []
 # the login the token belongs to; comments are written as this user
@@ -50,6 +52,21 @@ def _issue(raw: dict[str, Any]) -> dict[str, Any]:
     return issue
 
 
+def _pull(raw: dict[str, Any]) -> dict[str, Any]:
+    merged = bool(raw.get("merged"))
+    return {
+        "number": raw["number"],
+        "title": raw.get("title", f"Pull request {raw['number']}"),
+        "body": raw.get("body", ""),
+        # A merged pull request is closed, as on GitHub.
+        "state": "closed" if merged else raw.get("state", "open"),
+        "user": {"login": raw["author"]},
+        "head": {"ref": raw["head"], "repo": {"full_name": "BardieJoensen/software-factory"}},
+        "base": {"ref": "main"},
+        "merged_at": "2026-12-15T10:00:00Z" if merged else None,
+    }
+
+
 @app.before_request
 def require_token() -> Response | None:
     if request.path.startswith("/_"):
@@ -73,6 +90,20 @@ def list_issues(owner: str, repo: str) -> Response:
             continue
         if all(name in names for name in wanted):
             found.append(issue)
+    per_page = min(int(request.args.get("per_page", 30)), 100)
+    page = int(request.args.get("page", 1))
+    return jsonify(found[(page - 1) * per_page : page * per_page])
+
+
+@app.get("/repos/<owner>/<repo>/pulls")
+def list_pulls(owner: str, repo: str) -> Response:
+    state = request.args.get("state", "open")
+    # Newest first, as on GitHub (sorted by creation, descending).
+    found = [
+        PULLS[number]
+        for number in sorted(PULLS, reverse=True)
+        if state == "all" or PULLS[number]["state"] == state
+    ]
     per_page = min(int(request.args.get("per_page", 30)), 100)
     page = int(request.args.get("page", 1))
     return jsonify(found[(page - 1) * per_page : page * per_page])
@@ -128,14 +159,20 @@ def create_comment(owner: str, repo: str, number: int) -> Response:
 
 @app.post("/_seed")
 def seed() -> Response:
-    """Replace all state. Body: {"token_user": login, "issues": [...], "comments": {n: [...]}}."""
+    """Replace all state.
+
+    Body: {"token_user": login, "issues": [...], "comments": {n: [...]}, "pulls": [...]}.
+    """
     body = request.get_json(force=True)
     ISSUES.clear()
     COMMENTS.clear()
+    PULLS.clear()
     LOG.clear()
     TOKEN_USER["login"] = body["token_user"]
     for raw in body.get("issues", []):
         ISSUES[raw["number"]] = _issue(raw)
+    for raw in body.get("pulls", []):
+        PULLS[raw["number"]] = _pull(raw)
     for number, comments in body.get("comments", {}).items():
         COMMENTS[int(number)] = [
             {
@@ -151,7 +188,7 @@ def seed() -> Response:
 
 @app.get("/_state")
 def state() -> Response:
-    return jsonify({"issues": ISSUES, "comments": COMMENTS, "log": LOG})
+    return jsonify({"issues": ISSUES, "comments": COMMENTS, "pulls": PULLS, "log": LOG})
 
 
 @app.get("/_health")

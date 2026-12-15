@@ -117,3 +117,18 @@ Not acted on:
 - A stranger's comment moves `updated_at` and so delays the hourly retake of a task left in `Refining`. Kept: the retake is a repair for a crash, the developer can set `Ideas` by hand, and a clock built from comment times would add a second read for a rare case.
 - A comment the developer writes while the model is working on that task lands before the new specification and is not picked up, and a label set by hand in that window is replaced. Kept and listed as a blind spot: the window is the model's run time, and commenting again starts a new round.
 - The fallback model has a 4096-token context and no call has its own time limit. Kept: the laptop has 6 GB of GPU memory, the prompt is about 700 tokens, and the workflow's 50-minute limit ends a hung call.
+
+## D035 — 2026-12-15 — `start-task`: one task at a time, the oldest first, chosen in a Set node [auto]
+The factory is busy while any of the owner's open issues is `Building`; `Waiting for you` and `Stuck` do not block, because no agent is running for them. The oldest task is the lowest issue number. One Set node, run once per execution, collects the numbers in `Building` and in `Approved` from all of the owner's issues, and a filter lets the run go on only when nothing is building and something is approved. Chosen over a Code node, which the closed node list (D020) would have to admit with rules of its own. In S03 the workflow only sets the label; the developer starts the agent by hand (basic A). S05 adds the call to the runner.
+
+## D036 — 2026-12-15 — `track-prs`: the branch names the issue, and the factory's own pull requests are left to the factory [auto]
+A pull request belongs to issue N when its branch is exactly `issue-N`; only the newest pull request of a branch counts, so an old closed one cannot end a task that has a new one. A merged or closed pull request makes its open issue `Done` and closes it; an issue the developer closed in any state gets `Done` (the brief's "close it to drop it"). An open pull request moves its issue to `Your QA` only from `Building`, and only when it was opened by hand (basic A). A pull request the factory opens (S05) starts with `<!-- factory:pr -->` and is moved by the workflow that opens it, so a task sent back from QA can build again on the same pull request without `track-prs` moving it to `Your QA` mid-run. The issues and pull requests are each read once per run and joined in a Set node, which avoids a read per pull request and a failed run on a branch that names a missing issue.
+
+## D037 — 2026-12-15 — The gate runs the lab's tests once the lab has Python code [auto]
+Tier 1 runs `uv run pytest lab` when git lists any Python file under `lab/`, and says so when there is none. It is not a skipped tier: an empty lab has no tests to run. Once code exists, a lab with no tests fails the gate (pytest exit 5), on purpose.
+
+## D038 — 2026-12-15 — n8n 2.46.4's GitHub node can open a pull request [auto]
+Its `pullRequest` resource has `create`, `get`, `update` and more, so S05 opens pull requests with the GitHub node and its credential. The HTTP Request node stays read-only (D027).
+
+## D039 — 2026-12-15 — The cut line is applied: S09 is dropped [auto]
+D024 set the rule: if S05 is not live by the evening of Mon 14 Dec, the AI review (S09) is dropped. On Tue 15 Dec S02 was built but not yet live and S03–S05 were not started, so S09 is out. S07 is next in line under the same rule (green by Wed 16 Dec, or handed in as tested but not live).

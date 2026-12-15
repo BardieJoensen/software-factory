@@ -72,13 +72,27 @@ class Writes:
         """Every kind of write the factory made to the issue, in order."""
         return [e["action"] for e in self.log if e["issue"] == number]
 
+    def states(self, number: int) -> list[str]:
+        """Every open or closed state the factory set on the issue, in order."""
+        return [e["state"] for e in self.log if e["issue"] == number and e["action"] == "state"]
+
 
 class FakeGitHub:
     def __init__(self, port: int) -> None:
         self.url = f"http://127.0.0.1:{port}"
 
-    def seed(self, issues: list[dict[str, Any]], comments: dict[int, list] | None = None) -> None:
-        body = {"token_user": OWNER, "issues": issues, "comments": comments or {}}
+    def seed(
+        self,
+        issues: list[dict[str, Any]],
+        comments: dict[int, list] | None = None,
+        pulls: list[dict[str, Any]] | None = None,
+    ) -> None:
+        body = {
+            "token_user": OWNER,
+            "issues": issues,
+            "comments": comments or {},
+            "pulls": pulls or [],
+        }
         httpx.post(f"{self.url}/_seed", json=body, timeout=5).raise_for_status()
 
     def state(self) -> dict[str, Any]:
@@ -241,6 +255,11 @@ def n8n(
 
 def issue(number: int, label: str, author: str = OWNER, **extra: Any) -> dict[str, Any]:
     return {"number": number, "labels": [label], "author": author, **extra}
+
+
+def pull(number: int, head: str, author: str = OWNER, **extra: Any) -> dict[str, Any]:
+    """A pull request for the fake GitHub. `merged=True` makes it merged and closed."""
+    return {"number": number, "head": head, "author": author, **extra}
 
 
 def comment(body: str, author: str | None = OWNER) -> dict[str, str | None]:
