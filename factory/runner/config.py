@@ -11,6 +11,9 @@ from pathlib import Path
 INHERITED = ["PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR"]
 REQUIRED = ["FACTORY_OWNER", "RUNNER_SECRET", "RUNNER_REMOTE"]
 MODES = ["host", "container"]
+# A file that is mounted into the agent's container must not come from these: they are the
+# host's own control surface (sockets, process and device files), whatever the file is.
+FORBIDDEN_MOUNTS = ("/run", "/var/run", "/proc", "/sys", "/dev")
 # What the agent's container may reach: the model's API and the Python package index.
 DEFAULT_PROXY_ALLOW = "api.anthropic.com:443,pypi.org:443,files.pythonhosted.org:443"
 
@@ -28,6 +31,22 @@ def _number(environ: Mapping[str, str], name: str, default: int) -> int:
     if not text.isdigit() or int(text) < 1:
         raise ConfigError(f"{name} must be a whole number above 0, not {text!r}")
     return int(text)
+
+
+def default_tiers(mode: str) -> str:
+    return "1" if mode == "container" else "1,2"
+
+
+def check_mount(path: str) -> None:
+    """Refuse an agent mount that is not an existing regular file outside the host's own paths."""
+    real = os.path.realpath(path)  # a link is judged by where it ends
+    if not os.path.isabs(path) or not os.path.isfile(real):
+        raise ConfigError(f"RUNNER_AGENT_MOUNTS may name only existing regular files: {path!r}")
+    for forbidden in FORBIDDEN_MOUNTS:
+        if real == forbidden or real.startswith(forbidden + "/"):
+            raise ConfigError(
+                f"RUNNER_AGENT_MOUNTS may not name a file under {forbidden}: {path!r}"
+            )
 
 
 @dataclass(frozen=True)
@@ -90,10 +109,15 @@ class Config:
         mode = environ.get("RUNNER_AGENT_MODE") or "host"
         if mode not in MODES:
             raise ConfigError(f"RUNNER_AGENT_MODE must be one of {', '.join(MODES)}, not {mode!r}")
-        tiers = tuple((environ.get("RUNNER_CHECK_TIERS") or "1,2").split(","))
-        if not set(tiers) <= {"1", "2"}:
-            raise ConfigError(f"RUNNER_CHECK_TIERS must list tiers 1 and 2, not {tiers!r}")
+        # The container has no Docker, so the real gate's tier 2 cannot run in it: tier 1 only.
+        tiers = tuple((environ.get("RUNNER_CHECK_TIERS") or default_tiers(mode)).split(","))
+        if not set(tiers) <= {"1", "2"} or "1" not in tiers:
+            raise ConfigError(
+                f"RUNNER_CHECK_TIERS must list tier 1, and 2 if wanted, not {tiers!r}"
+            )
         mounts = tuple(m for m in (environ.get("RUNNER_AGENT_MOUNTS") or "").split(",") if m)
+        for mount in mounts:
+            check_mount(mount)
         default_home = Path.home() / ".local/share/software-factory/runner"
         return Config(
             owner=environ["FACTORY_OWNER"],

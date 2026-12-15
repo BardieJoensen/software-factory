@@ -143,6 +143,8 @@ class Runs:
                     time.sleep(2)
 
     def work(self, run_id: int, task: Task) -> Outcome:
+        if self.config.container:
+            container.ensure_ready(self.config)  # the proxy as configured, before every run
         self.repo.prepare(task.branch)
         before = self.repo.head()
         prompt = render_prompt(task.issue, task.title, task.spec, task.comments)

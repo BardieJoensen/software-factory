@@ -10,6 +10,8 @@ Every assertion has a message of its own: the gate self-test looks for it in the
 
 import json
 import os
+import shutil
+import socket
 import subprocess
 import time
 from collections.abc import Callable, Iterator
@@ -17,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from factory.runner import container
+from factory.runner import agent, container
 from factory.runner.config import Config, ConfigError
 from tests.runner.conftest import FAKE_AGENT, Runner, has_branch, make_remote
 
@@ -63,6 +65,12 @@ def image() -> None:
 def remote(tmp_path: Path) -> Path:
     return make_remote(tmp_path, CONTAINER_GATE)
 
+
+# The values no file in the container's mounts may hold, and the runner holds.
+WATCHED = {
+    "the GitHub token": SECRETS["RUNNER_GITHUB_TOKEN"],
+    "the runner's secret": "test-runner-secret",
+}
 
 SERVER = """
 import socketserver, sys
@@ -132,6 +140,7 @@ def settings(host: Host) -> dict[str, str]:
         "RUNNER_AGENT_MODE": "container",
         "RUNNER_AGENT_BIN": f"python3 {FAKE_AGENT}",
         "RUNNER_AGENT_MOUNTS": str(FAKE_AGENT),
+        "RUNNER_CHECK_TIERS": "1,2",  # the container's default is 1; this gate's tier 2 is small
         "RUNNER_PROXY_ALLOW": host.allowed,
         "CLAUDE_CODE_OAUTH_TOKEN": TOKEN,
         **SECRETS,
@@ -170,6 +179,13 @@ def probe(runner: Runner, issue: int, host: Host, extra: str = "") -> dict:
         "fake-agent-tunnel: example.com:443",
         f"fake-agent-direct: {host.allowed}",
         f"fake-agent-direct: {host.denied}",
+        "fake-agent-direct: 1.1.1.1:443",
+        "fake-agent-resolve: example.com",
+        f"fake-agent-walk: {runner.home / 'work'}",
+        f"fake-agent-walk: {runner.home / 'git'}",
+        f"fake-agent-walk: {runner.home / 'claude-config'}",
+        f"fake-agent-walk: {FAKE_AGENT}",
+        *(f"fake-agent-find: {value}" for value in WATCHED.values()),
     ]
     run = runner.run_task(issue, "probe", body=task(issue, "\n".join(lines) + "\n" + extra))
     assert run["status"] == "done", f"the probe run did not end done: {run}"
@@ -239,7 +255,7 @@ def test_the_agents_container_holds_nothing_it_should_not(
         assert value not in json.dumps(environment), (
             f"the container's environment holds the value of {name}"
         )
-    proxy = f"http://{container.PROXY}:{container.PROXY_PORT}"
+    proxy = f"http://{container.proxy_name(runner.home)}:{container.PROXY_PORT}"
     assert environment["HTTPS_PROXY"] == proxy, "the container is not pointed at the proxy"
     assert environment["NO_PROXY"] == "", "the container's NO_PROXY lets a host round the proxy"
     assert environment["DISABLE_TELEMETRY"] == "1", "the container does not switch telemetry off"
@@ -270,7 +286,7 @@ def test_the_container_is_started_with_only_the_checkouts_mounted(tmp_path: Path
         assert flag in argv, f"the container is started without {flag}"
     assert argv[argv.index("--cap-drop") + 1] == "ALL", "the container keeps a capability"
     assert "no-new-privileges" in argv, "the container may gain privileges"
-    assert argv[argv.index("--network") + 1] == container.NETWORK, (
+    assert argv[argv.index("--network") + 1] == container.network_name(config.home), (
         "the container is not on the internal network"
     )
     user = argv[argv.index("--user") + 1]
@@ -290,6 +306,13 @@ def test_the_container_is_started_with_only_the_checkouts_mounted(tmp_path: Path
     )
     checks, client = container.wrap(
         config, "factory-run-0-checks-1", ["gate"], agent=False, stdin=False
+    )
+    checks_mounts = [a for i, a in enumerate(checks) if checks[i - 1] == "--mount"]
+    assert not any(str(claude) in mount for mount in checks_mounts), (
+        f"the checks' container mounts the agent's config directory: {checks_mounts}"
+    )
+    assert "CLAUDE_CONFIG_DIR" not in " ".join(checks), (
+        "the checks' container is told where the agent's config directory is"
     )
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in checks, "the checks' container gets the model token"
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in client, (
@@ -396,3 +419,242 @@ def test_the_container_settings_are_read_and_a_wrong_one_is_refused() -> None:
         Config.from_env({**base, "RUNNER_AGENT_MODE": "docker"})
     with pytest.raises(ConfigError, match="RUNNER_CHECK_TIERS"):
         Config.from_env({**base, "RUNNER_CHECK_TIERS": "3"})
+
+
+def docker_names(kind: str, prefix: str) -> list[str]:
+    """The names of Docker's containers (`ps`) or networks (`network`) that start with `prefix`."""
+    if kind == "ps":
+        command = ["docker", "ps", "-a", "--format", "{{.Names}}"]
+    else:
+        command = ["docker", "network", "ls", "--format", "{{.Name}}"]
+    listed = subprocess.run(command, capture_output=True, text=True).stdout.split()
+    return [name for name in listed if name.startswith(prefix)]
+
+
+def clobbering_config(runner: Runner, allow: str) -> Config:
+    """A config for the runner's own home, but with another allowlist."""
+    env = {"FACTORY_OWNER": "o", "RUNNER_SECRET": "s", "RUNNER_REMOTE": "r"}
+    env.update(RUNNER_HOME=str(runner.home), RUNNER_AGENT_MODE="container", HOME=str(Path.home()))
+    return Config.from_env({**env, "RUNNER_PROXY_ALLOW": allow})
+
+
+def test_each_runner_home_has_its_own_proxy_network_and_container_names(
+    start_runner: StartRunner, settings: dict[str, str]
+) -> None:
+    first = start_runner(**settings)
+    second = start_runner("second", **settings)
+
+    assert first.home != second.home, "the test's own premise: two runner homes"
+    assert container.proxy_name(first.home) != container.proxy_name(second.home), (
+        "two runner homes share one proxy name"
+    )
+    assert container.network_name(first.home) != container.network_name(second.home), (
+        "two runner homes share one network name"
+    )
+    assert container.run_name(first.home, 1, "agent") != container.run_name(
+        second.home, 1, "agent"
+    ), "two runner homes share the names of their run containers"
+    assert container.proxy_name(first.home) == container.proxy_name(first.home), (
+        "one runner home gets a different proxy name each time"
+    )
+    proxies = docker_names("ps", "factory-agent-proxy")
+    assert container.proxy_name(first.home) in proxies, "the first runner's proxy does not run"
+    assert container.proxy_name(second.home) in proxies, "the second runner's proxy does not run"
+    networks = docker_names("network", "factory-agents")
+    assert container.network_name(first.home) in networks, "the first runner has no network"
+    assert container.network_name(second.home) in networks, "the second runner has no network"
+
+
+def test_a_changed_proxy_is_set_right_before_the_next_run_without_a_restart(
+    start_runner: StartRunner, settings: dict[str, str], host: Host
+) -> None:
+    runner = start_runner(**settings)
+    # Someone starts a proxy for this home with another allowlist, as a test or a self-test did.
+    container.ensure_proxy(clobbering_config(runner, host.denied))
+
+    seen = probe(runner, 70, host)
+
+    allowed = seen["tunnels"][host.allowed]
+    assert allowed.startswith("HTTP/1.1 200"), (
+        f"a proxy that was changed under the runner was used for the next run: {allowed}"
+    )
+
+
+def test_the_agents_network_is_internal_and_has_no_gateway_and_no_dns(
+    start_runner: StartRunner, settings: dict[str, str], host: Host
+) -> None:
+    runner = start_runner(**settings)
+    shown = '{{.Internal}} {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}'
+    found = subprocess.run(
+        ["docker", "network", "inspect", "--format", shown, container.network_name(runner.home)],
+        capture_output=True,
+        text=True,
+    )
+    assert found.stdout.split() == ["true", "isolated"], (
+        f"the agents' network is not internal and isolated: {found.stdout} {found.stderr}"
+    )
+
+    seen = probe(runner, 71, host)
+    assert seen["direct"]["1.1.1.1:443"].startswith("failed"), (
+        f"the agent's container reached a public address: {seen['direct']['1.1.1.1:443']}"
+    )
+    assert seen["resolved"]["example.com"].startswith("failed"), (
+        f"the agent's container resolved an outside name: {seen['resolved']['example.com']}"
+    )
+
+
+def test_a_network_that_is_not_internal_is_refused(tmp_path: Path) -> None:
+    config = clobbering_config(Runner(tmp_path, tmp_path, {}), "a.test:443")
+    name = container.network_name(config.home)
+    subprocess.run(["docker", "network", "create", name], capture_output=True, check=True)
+    try:
+        with pytest.raises(container.DockerError, match="not internal"):
+            container.ensure_network(config)
+    finally:
+        subprocess.run(["docker", "network", "rm", name], capture_output=True)
+
+
+def test_nothing_in_the_containers_mounts_holds_the_github_token_or_the_runners_secret(
+    start_runner: StartRunner, settings: dict[str, str], host: Host
+) -> None:
+    runner = start_runner(**settings)
+    seen = probe(runner, 72, host)
+
+    assert seen["found"] == {}, f"a file in the container's mounts holds a secret: {seen['found']}"
+
+
+def test_the_agents_config_directory_is_empty_at_every_run_and_not_in_the_checks(
+    start_runner: StartRunner, settings: dict[str, str]
+) -> None:
+    runner = start_runner(**settings)
+    wrote = runner.run_task(73, "config-write", seconds=60)
+    assert wrote["status"] == "done", f"the config-writing run did not end done: {wrote}"
+    assert (runner.home / "claude-config").is_dir(), "the agent's config directory is gone"
+
+    read = runner.run_task(74, "config-read", seconds=60)
+
+    assert read["status"] == "done", f"the config-reading run did not end done: {read}"
+    seen = json.loads((runner.home / "work/lab/config-seen.json").read_text())
+    assert seen == [], f"the container agent found what an earlier run left in its config: {seen}"
+    gate_env = json.loads((runner.home / "work/gate-env.json").read_text())
+    assert "CLAUDE_CONFIG_DIR" not in gate_env, (
+        "the checks' container is told where the agent's config directory is"
+    )
+
+
+def test_a_container_whose_kill_fails_is_still_removed_and_the_run_ends(
+    start_runner: StartRunner, settings: dict[str, str], tmp_path: Path
+) -> None:
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    (shim / "docker").write_text(
+        f'#!/bin/sh\n[ "$1" = kill ] && exit 1\nexec {shutil.which("docker")} "$@"\n'
+    )
+    (shim / "docker").chmod(0o755)
+    runner = start_runner(RUNNER_TIME_LIMIT="3", PATH=f"{shim}:{os.environ['PATH']}", **settings)
+
+    run = runner.run_task(75, "deaf", seconds=30)
+
+    assert run["status"] == "stuck", f"an agent whose kill failed did not end stuck: {run}"
+    assert wait_until(lambda: run_containers(runner) == [], 10), (
+        f"a container whose kill failed is left running: {run_containers(runner)}"
+    )
+
+
+def test_a_kill_that_raises_does_not_skip_the_removal_or_the_process_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = f"factory-test-kill-{os.getpid()}"
+    subprocess.run(
+        ["docker", "run", "-d", "--rm", "--init", "--name", name, container.IMAGE]
+        + ["sleep", "600"],
+        capture_output=True,
+        check=True,
+    )
+    client = subprocess.Popen(["sleep", "600"], start_new_session=True)
+
+    def failing_kill(name: str) -> None:
+        raise container.DockerError("docker kill failed: timed out")
+
+    monkeypatch.setattr(container, "kill", failing_kill)
+    try:
+        agent.stop_run(client, name)
+        listed = subprocess.run(
+            ["docker", "ps", "-aq", "--filter", f"name=^{name}$"], capture_output=True, text=True
+        )
+        assert listed.stdout.split() == [], "a failed kill left the container behind"
+        assert client.poll() is not None, "a failed kill left the process group running"
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        client.kill()
+        client.wait()
+
+
+def test_the_container_default_is_tier_1_and_tier_1_is_always_run() -> None:
+    base = {"FACTORY_OWNER": "o", "RUNNER_SECRET": "s", "RUNNER_REMOTE": "r"}
+    host_default = Config.from_env(base).check_tiers
+    box_default = Config.from_env({**base, "RUNNER_AGENT_MODE": "container"}).check_tiers
+    assert host_default == ("1", "2"), f"the host mode does not run both tiers: {host_default}"
+    assert box_default == ("1",), f"the container mode does not default to tier 1: {box_default}"
+    chosen = Config.from_env(
+        {**base, "RUNNER_AGENT_MODE": "container", "RUNNER_CHECK_TIERS": "1,2"}
+    )
+    assert chosen.check_tiers == ("1", "2"), "both tiers cannot be chosen in the container mode"
+    for tiers in ("2", "2,2"):
+        with pytest.raises(ConfigError, match="tier 1"):
+            Config.from_env({**base, "RUNNER_CHECK_TIERS": tiers})
+
+
+def test_an_agent_mount_must_be_an_existing_regular_file_outside_the_system_paths(
+    tmp_path: Path,
+) -> None:
+    base = {"FACTORY_OWNER": "o", "RUNNER_SECRET": "s", "RUNNER_REMOTE": "r"}
+    fine = tmp_path / "fine.py"
+    fine.write_text("x = 1\n")
+    sock_path = tmp_path / "some.sock"
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(str(sock_path))
+    (tmp_path / "link").symlink_to("/proc/version")
+    try:
+        accepted = Config.from_env({**base, "RUNNER_AGENT_MOUNTS": str(fine)})
+        assert accepted.agent_mounts == (str(fine),), "a regular file is not accepted as a mount"
+        refused = {
+            "a directory": str(tmp_path),
+            "a socket": str(sock_path),
+            "a missing file": str(tmp_path / "missing"),
+            "a relative path": "fine.py",
+            "a file under /proc": "/proc/version",
+            "a link to a file under /proc": str(tmp_path / "link"),
+            "the Docker socket": "/var/run/docker.sock",
+        }
+        taken = []
+        for what, path in refused.items():
+            try:
+                Config.from_env({**base, "RUNNER_AGENT_MOUNTS": f"{fine},{path}"})
+                taken.append(what)
+            except ConfigError as problem:
+                assert "RUNNER_AGENT_MOUNTS" in str(problem), f"the refusal of {what} is unnamed"
+        assert taken == [], f"RUNNER_AGENT_MOUNTS accepted: {taken}"
+    finally:
+        server.close()
+
+
+def test_docker_gets_the_clients_few_variables_and_none_of_the_runners_secrets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    (shim / "docker").write_text(f'#!/bin/sh\nenv > "{tmp_path}/seen.env"\n')
+    (shim / "docker").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim}:{os.environ['PATH']}")
+    monkeypatch.setenv("RUNNER_SECRET", "value-of-runner-secret")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", TOKEN)
+    monkeypatch.setenv("DOCKER_HOST", "unix:///nowhere.sock")
+
+    container.docker("ps")
+
+    seen = dict(line.split("=", 1) for line in (tmp_path / "seen.env").read_text().splitlines())
+    assert "RUNNER_SECRET" not in seen, "docker's client was given the runner's secret"
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in seen, "docker's client was given the model token"
+    assert seen["DOCKER_HOST"] == "unix:///nowhere.sock", "docker's client lost DOCKER_HOST"
+    assert "PATH" in seen and "HOME" in seen, "docker's client lost PATH or HOME"

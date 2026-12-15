@@ -13,15 +13,20 @@ import os
 import select
 import socket
 import socketserver
+import threading
 
 PORT = 3128
-IDLE_SECONDS = 600  # a tunnel with no traffic for this long is closed
+IDLE_SECONDS = 900  # a tunnel with no traffic for this long is closed
+MAX_TUNNELS = 64  # connections served at once; the next gets 503
 MAX_HEADER_LINES = 100
 ALLOWED = {
     item.strip().lower()
     for item in os.environ.get("RUNNER_PROXY_ALLOW", "").split(",")
     if item.strip()
 }
+
+
+slots = threading.BoundedSemaphore(MAX_TUNNELS)
 
 
 def tunnel(one: socket.socket, other: socket.socket) -> None:
@@ -39,10 +44,22 @@ def tunnel(one: socket.socket, other: socket.socket) -> None:
 
 
 class Handler(socketserver.StreamRequestHandler):
+    # Unbuffered: a buffered reader would swallow the bytes a client sends right after its
+    # CONNECT (a TLS hello, say), and the tunnel would never carry them.
+    rbufsize = 0
+
     def reply(self, status: str) -> None:
         self.wfile.write(f"HTTP/1.1 {status}\r\nConnection: close\r\n\r\n".encode())
 
     def handle(self) -> None:
+        if not slots.acquire(blocking=False):
+            return self.reply("503 Service Unavailable: too many tunnels")
+        try:
+            self.serve()
+        finally:
+            slots.release()
+
+    def serve(self) -> None:
         self.request.settimeout(30)
         words = self.rfile.readline(2048).decode("latin-1").split()
         for _ in range(MAX_HEADER_LINES):  # the headers say nothing we need
@@ -58,6 +75,9 @@ class Handler(socketserver.StreamRequestHandler):
         except OSError:
             return self.reply("502 Bad Gateway")
         with upstream:
+            # Connected: from here on a tunnel may be quiet for a long while (a model that thinks).
+            upstream.settimeout(IDLE_SECONDS)
+            self.request.settimeout(IDLE_SECONDS)
             self.reply("200 Connection established")
             tunnel(self.request, upstream)
 

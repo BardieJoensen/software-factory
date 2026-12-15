@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 import pytest
 
+from factory.runner import container
 from tests.loop.conftest import REPO, free_port, wait_for
 
 OWNER = "BardieJoensen"
@@ -153,6 +154,13 @@ class Runner:
             if found.stdout.split():
                 subprocess.run(["docker", "rm", "-f", *found.stdout.decode().split()])
 
+    def remove_docker_objects(self) -> None:
+        """Remove this home's proxy and network. A test's fixture does it at its end, not `stop`."""
+        subprocess.run(["docker", "rm", "-f", container.proxy_name(self.home)], capture_output=True)
+        subprocess.run(
+            ["docker", "network", "rm", container.network_name(self.home)], capture_output=True
+        )
+
     def kill(self) -> None:
         assert self.process is not None
         self.process.kill()
@@ -211,8 +219,10 @@ class Runner:
 def start_runner(tmp_path: Path, remote: Path) -> Iterator[Callable[..., Runner]]:
     runners: list[Runner] = []
 
-    def start(**settings: str) -> Runner:
-        runner = Runner(tmp_path, remote, {})
+    def start(subdir: str = "", **settings: str) -> Runner:
+        """A runner with its own home, under `subdir` of the test's directory if given."""
+        (tmp_path / subdir).mkdir(exist_ok=True)
+        runner = Runner(tmp_path / subdir, remote, {})
         runners.append(runner)
         runner.start(**settings)
         return runner
@@ -220,3 +230,4 @@ def start_runner(tmp_path: Path, remote: Path) -> Iterator[Callable[..., Runner]
     yield start
     for runner in runners:
         runner.stop()
+        runner.remove_docker_objects()

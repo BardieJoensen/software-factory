@@ -375,6 +375,18 @@ def test_a_named_pipe_at_dot_git_does_not_block_the_runner(start_runner: StartRu
     assert (runner.home / "work/.git").is_file(), "the .git pointer is not a file again"
 
 
+def test_the_agents_config_directory_is_empty_at_every_run(start_runner: StartRunner) -> None:
+    runner = start_runner()
+    wrote = runner.run_task(18, "config-write")
+    assert wrote["status"] == "done", f"the config-writing run did not end done: {wrote}"
+
+    read = runner.run_task(19, "config-read")
+
+    assert read["status"] == "done", f"the config-reading run did not end done: {read}"
+    seen = json.loads((runner.home / "work/lab/config-seen.json").read_text())
+    assert seen == [], f"the agent found what an earlier run left in its config directory: {seen}"
+
+
 def test_a_secret_in_the_agents_answer_is_masked(start_runner: StartRunner) -> None:
     token = "value-of-oauth-token"
     runner = start_runner(CLAUDE_CODE_OAUTH_TOKEN=token)

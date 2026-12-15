@@ -6,6 +6,7 @@
 import contextlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 from collections.abc import Callable
@@ -139,10 +140,29 @@ def stop_group(process: subprocess.Popen) -> None:
 
 
 def stop_run(process: subprocess.Popen, name: str | None) -> None:
-    """Stop a run: the container first (the `docker run` client alone leaves it), then the group."""
-    if name:
-        container.kill(name)
-    stop_group(process)
+    """Stop a run: the container first (the `docker run` client alone leaves it), then the group.
+
+    A kill that fails does not skip the rest: the container is removed, and the group stopped.
+    """
+    try:
+        if name:
+            container.stop(name)
+    finally:
+        stop_group(process)
+
+
+def empty_config_directory(config: Config) -> None:
+    """Remove and recreate the agent's config directory, so nothing one run wrote reaches the next.
+
+    A CLAUDE.md or a settings file with a hook there would steer every later run. A link the
+    agent put in the directory's place is removed, not followed.
+    """
+    path = config.claude_config
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    else:
+        shutil.rmtree(path, ignore_errors=True)
+    path.mkdir(mode=0o700)
 
 
 def run_agent(
@@ -150,8 +170,9 @@ def run_agent(
 ) -> AgentResult:
     """Run the agent in the clone with the prompt on stdin and wait for it, up to the limit."""
     argv, env, name = command(config), agent_environment(config), None
+    empty_config_directory(config)
     if config.container:
-        name = f"factory-run-{run_id}-agent"
+        name = container.run_name(config.home, run_id, "agent")
         argv, env = container.wrap(config, name, argv, agent=True, stdin=True)
     out_path = config.logs / f"run-{run_id}.out"
     err_path = config.logs / f"run-{run_id}.err"

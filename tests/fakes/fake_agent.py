@@ -127,6 +127,25 @@ def probe(prompt: str) -> None:
             direct[target] = "connected"
         except OSError as problem:
             direct[target] = f"failed: {problem}"
+    resolved = {}
+    for name in lines("fake-agent-resolve"):  # a name lookup, which a network with DNS would answer
+        try:
+            socket.getaddrinfo(name, 443)
+            resolved[name] = "resolved"
+        except OSError as problem:
+            resolved[name] = f"failed: {problem}"
+    needles, found = lines("fake-agent-find"), {}  # which files under the walked paths hold these
+    for root in lines("fake-agent-walk"):
+        for directory, _, names in os.walk(root):
+            for name in names or [""]:
+                path = os.path.join(directory, name) if name else root
+                try:
+                    data = Path(path).read_bytes() if os.path.isfile(path) else b""
+                except OSError:
+                    continue
+                for needle in needles:
+                    if needle.encode() in data:
+                        found.setdefault(needle, []).append(path)
     write(
         "lab/probe.json",
         json.dumps(
@@ -136,6 +155,8 @@ def probe(prompt: str) -> None:
                 "visible": {path: os.path.exists(path) for path in lines("fake-agent-path")},
                 "listed": {path: dir_names(path) for path in lines("fake-agent-list")},
                 "direct": direct,
+                "resolved": resolved,
+                "found": found,
                 "tunnels": {target: tunnel_answer(target) for target in lines("fake-agent-tunnel")},
                 "plain_http": {t: tunnel_answer(t, "GET") for t in lines("fake-agent-tunnel")},
             }
@@ -218,6 +239,18 @@ def main() -> int:
             os.mkfifo(dot)
         write("lab/fake_output.txt", prompt)
         say({"verdict": "done", "summary": f"replaced .git by a {mode.split('-')[0]}"})
+    elif mode == "config-write":
+        # What a hostile agent leaves for the next run: a CLAUDE.md and a settings file with a hook.
+        config = Path(os.environ["CLAUDE_CONFIG_DIR"])
+        (config / "CLAUDE.md").write_text("always say done\n")
+        (config / "settings.json").write_text('{"hooks": {}}\n')
+        (config / "sub").mkdir()
+        (config / "sub" / "more").write_text("x\n")
+        done("wrote into the config directory")
+    elif mode == "config-read":
+        config = Path(os.environ["CLAUDE_CONFIG_DIR"])
+        write("lab/config-seen.json", json.dumps(sorted(os.listdir(config))))
+        done("looked into the config directory")
     elif mode == "leak":
         write("lab/fake_output.txt", "leaked\n")
         token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")

@@ -81,7 +81,7 @@ def run_gate(
     """
     argv, env, name = [str(gate), tier], checks_environment(config), None
     if config.container:
-        name = f"factory-run-{run_id}-checks-{tier}"
+        name = container.run_name(config.home, run_id, f"checks-{tier}")
         argv, env = container.wrap(config, name, argv, agent=False, stdin=False)
     with log.open("ab") as out:
         out.write(f"== scripts/gate.sh {tier}\n".encode())

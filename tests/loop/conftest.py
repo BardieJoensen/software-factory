@@ -233,6 +233,7 @@ def runner(runner_port: int, tmp_path_factory: pytest.TempPathFactory) -> Iterat
         yield instance
     finally:
         instance.stop()
+        instance.remove_docker_objects()
 
 
 @pytest.fixture(scope="session")

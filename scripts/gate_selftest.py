@@ -432,7 +432,9 @@ def agent_container_runs_as_root(scratch: Path) -> None:
 
 
 def timed_out_container_left_running(scratch: Path) -> None:
-    edit_source(scratch, "factory/runner/agent.py", "        container.kill(name)", "        pass")
+    edit_source(
+        scratch, "factory/runner/agent.py", "            container.stop(name)", "            pass"
+    )
 
 
 def agent_container_gets_the_token_of_the_checks(scratch: Path) -> None:
@@ -443,8 +445,8 @@ def container_mounts_the_home(scratch: Path) -> None:
     edit_source(
         scratch,
         "factory/runner/container.py",
-        "    flags += mount(config.claude_config)",
-        "    flags += mount(config.claude_config) + mount(Path.home())",
+        "        flags += mount(config.claude_config)",
+        "        flags += mount(config.claude_config) + mount(Path.home())",
     )
 
 
@@ -452,8 +454,62 @@ def container_on_the_default_network(scratch: Path) -> None:
     edit_source(
         scratch,
         "factory/runner/container.py",
-        '"--network", NETWORK, "--workdir"',
-        '"--network", "bridge", "--workdir"',
+        '["--network", network_name(config.home)]',
+        '["--network", "bridge"]',
+    )
+
+
+def dot_git_written_through_a_link(scratch: Path) -> None:
+    """The old code: the pointer written with a plain write, which follows a symlink."""
+    edit_source(
+        scratch,
+        "factory/runner/repo.py",
+        "    def point_to_git_dir(self) -> None:\n",
+        "    def point_to_git_dir(self) -> None:\n"
+        '        (self.config.work / ".git").write_text(f"gitdir: {self.config.git_dir}\\n")\n'
+        "        return\n",
+    )
+
+
+def proxy_and_network_shared_by_all_homes(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/container.py",
+        "    return hashlib.sha256(str(home).encode()).hexdigest()[:8]",
+        '    return "00000000"',
+    )
+
+
+def network_not_internal(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/container.py",
+        '"network", "create", "--internal",',
+        '"network", "create",',
+    )
+
+
+def claude_config_in_the_checks(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/container.py",
+        '    if agent:\n        variables["CLAUDE_CONFIG_DIR"] = str(config.claude_config)\n'
+        "        flags += mount(config.claude_config)\n",
+        "    flags += mount(config.claude_config)\n    if agent:\n"
+        '        variables["CLAUDE_CONFIG_DIR"] = str(config.claude_config)\n',
+    )
+
+
+def claude_config_not_emptied(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/agent.py", "    empty_config_directory(config)\n", "")
+
+
+def failed_kill_skips_the_removal(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/container.py",
+        "        with contextlib.suppress(DockerError):\n            remove(name)",
+        "        pass",
     )
 
 
@@ -787,6 +843,42 @@ CASES = [
         container_on_the_default_network,
         "2",
         "the container is not on the internal network",
+    ),
+    Case(
+        "the runner writes the .git pointer through a symlink the agent planted",
+        dot_git_written_through_a_link,
+        "2",
+        "the runner wrote through the .git symlink",
+    ),
+    Case(
+        "two runner homes share one proxy, one network and the run names",
+        proxy_and_network_shared_by_all_homes,
+        "2",
+        "two runner homes share one proxy name",
+    ),
+    Case(
+        "the agents' network is created without --internal",
+        network_not_internal,
+        "2",
+        "the agents' network is not internal and isolated",
+    ),
+    Case(
+        "the checks' container mounts the agent's config directory",
+        claude_config_in_the_checks,
+        "2",
+        "the checks' container mounts the agent's config directory",
+    ),
+    Case(
+        "the agent's config directory is not emptied before a run",
+        claude_config_not_emptied,
+        "2",
+        "the container agent found what an earlier run left in its config",
+    ),
+    Case(
+        "a container whose kill failed is not removed",
+        failed_kill_skips_the_removal,
+        "2",
+        "a failed kill left the container behind",
     ),
     Case(
         "Docker is missing",
