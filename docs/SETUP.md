@@ -32,6 +32,16 @@ Optional: `RUNNER_TIME_LIMIT` (the agent's limit, 1800 s), `RUNNER_CHECK_LIMIT` 
 
 Know before the first task: until S07, the code the agent writes (its tests, and the checks that run them) runs as your user and can read what you can, including this file (`docs/GATE.md`, D055). The factory acts only on your own issues, and the tokens are narrow; that is the protection for now.
 
+### Container mode (S07)
+
+To run the agent and its checks in a container instead of as your user, add to `runner.env`:
+
+```
+RUNNER_AGENT_MODE=container
+```
+
+The first start builds the `factory-agent` image (about a minute) and starts the `factory-agent-proxy` container on the `factory-agents` network. If Claude Code needs a host the proxy refuses, the runner's log shows the 403; add the host to `RUNNER_PROXY_ALLOW` (comma-separated `host:port`). Run one task in container mode before the demo.
+
 ## 4. One firewall rule
 
 n8n's Docker network may reach the runner's port, and nothing else is opened:

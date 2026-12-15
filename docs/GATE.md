@@ -60,6 +60,12 @@ Not in the gate, run by hand and recorded:
 | The pull request does not carry the runner's checks | the checks are dropped from its body | tier 3 |
 | A flagged run's pull request is not labelled `Flagged` | the `Flagged?` branch is cut | tier 3 |
 | The metrics count a task done at a later run as done at the first | first-run success reads the last run | tier 2 |
+| The agent's container reaches a host outside the allowlist | the proxy allows everything | tier 2 |
+| The agent's container runs as root | `--user` is dropped | tier 2 |
+| A timed-out agent's container keeps running | the `docker kill` is skipped | tier 2 |
+| The checks' container gets the model token | the token is passed to every container | tier 2 |
+| The agent's container mounts the developer's home | an extra mount of `Path.home()` | tier 2 |
+| The agent's container is on the default network | `--network` names the bridge | tier 2 |
 | A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
 | The runner ignores the time limit | the limit is dropped from the agent's wait | tier 2 |
 | The runner accepts a second task while one runs | the busy check is removed | tier 2 |
@@ -95,7 +101,9 @@ Not in the gate, run by hand and recorded:
 - Comments are read in one page of 100. On an issue with more, the newest comments, and so an answer, are not seen.
 - A `Waiting for you` label set by hand on an issue with no factory comment: any owner comment counts as the answer.
 - When GitHub refuses a pull request, n8n 2.46.4's GitHub node keeps only its own general message; GitHub's reason is only in the n8n execution.
-- **Code the agent wrote runs as the developer's user** (S06 checks, and the agent's own `uv run pytest`). It can read the runner's env file and, through `/proc`, the runner's environment, which holds the GitHub token. Only S07 (a container or a separate user) closes this. Until then, the factory relies on only the owner's issues being acted on and on the tokens being narrow.
+- **In host mode, code the agent wrote runs as the developer's user** (S06 checks, and the agent's own `uv run pytest`). It can read the runner's env file and, through `/proc`, the runner's environment, which holds the GitHub token. Container mode (S07) closes this; host mode stays the default until the container has run one live task.
+- In container mode: the real Claude Code inside the container (read-only root, tmpfs HOME, the proxy) is tested only by a live task; the gate's tests use the fake agent. The container still reaches the model's API, so the agent can send the checkout to it, which is the point of the model. Code in the checkout runs with the developer's uid number and can write the checkout and the agent's config directory. The checks run tier 1 only; a factory task that changes the runner is checked by CI on its pull request, not by the runner. The proxy checks the host name and port, not what is said through the tunnel.
+- Two tier 2 runs at once clash on the container and proxy names; the gate is run one at a time.
 - The runner trusts the branch's own `scripts/gate.sh`. A change to it, or to what decides how tests run, is flagged (D054), not refused.
 - The checks run tiers 1 and 2 of the target repository's gate; tier 3 is not run by the runner. The real gate's `uv` setup in the agent's HOME (network, cache) is tested only live: the gate's tests use a small seeded gate.
 - A `Flagged` label stays on a pull request after a later run that is not flagged; the body of a pull request is written once, when it is opened, so a task sent back shows its later checks only in the issue comment.
