@@ -58,7 +58,7 @@ need git
 need uv
 case "$tier" in
   1) tier1 ;;
-  2) tier2 ;;
+  2) need_docker; tier2 ;;
   3) need_docker; tier3 ;;
   all) need_docker; tier1; tier2; tier3 ;;
   *) echo "usage: scripts/gate.sh [1|2|3]" >&2; exit 2 ;;

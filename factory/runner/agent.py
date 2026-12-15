@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from factory.runner import container
 from factory.runner.config import Config
 
 SCHEMA = json.loads((Path(__file__).parent / "verdict.schema.json").read_text())
@@ -137,18 +138,29 @@ def stop_group(process: subprocess.Popen) -> None:
     process.wait()
 
 
+def stop_run(process: subprocess.Popen, name: str | None) -> None:
+    """Stop a run: the container first (the `docker run` client alone leaves it), then the group."""
+    if name:
+        container.kill(name)
+    stop_group(process)
+
+
 def run_agent(
     config: Config, run_id: int, prompt: str, started: Callable[[int], None] = lambda pid: None
 ) -> AgentResult:
     """Run the agent in the clone with the prompt on stdin and wait for it, up to the limit."""
+    argv, env, name = command(config), agent_environment(config), None
+    if config.container:
+        name = f"factory-run-{run_id}-agent"
+        argv, env = container.wrap(config, name, argv, agent=True, stdin=True)
     out_path = config.logs / f"run-{run_id}.out"
     err_path = config.logs / f"run-{run_id}.err"
     with out_path.open("wb") as out, err_path.open("wb") as err:
         try:
             process = subprocess.Popen(
-                command(config),
+                argv,
                 cwd=config.work,
-                env=agent_environment(config),
+                env=env,
                 stdin=subprocess.PIPE,
                 stdout=out,
                 stderr=err,
@@ -163,10 +175,10 @@ def run_agent(
         try:
             process.communicate(prompt, timeout=config.time_limit)
         except subprocess.TimeoutExpired:
-            stop_group(process)
+            stop_run(process, name)
             return stuck(f"the agent was stopped at the time limit of {config.time_limit} s")
         except BaseException:
-            stop_group(process)
+            stop_run(process, name)
             raise
         # The agent has ended. Anything it left running in its group goes too, before
         # the runner commits and the next run resets the clone under it.

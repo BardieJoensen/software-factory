@@ -29,7 +29,9 @@ SECRET_NAMES = ["RUNNER_SECRET", "RUNNER_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKE
 RUNNER_NAMES = ["FACTORY_OWNER", "RUNNER_REMOTE", "RUNNER_HOME", "RUNNER_TIME_LIMIT"]
 RUNNER_NAMES += ["RUNNER_CHECK_LIMIT"]
 RUNNER_NAMES += ["RUNNER_AGENT_BIN", "RUNNER_AGENT_MODEL", "CLAUDE_CODE_OAUTH_TOKEN"]
-RUNNER_NAMES += ["CLAUDE_CONFIG_DIR", "RUNNER_PORT", "RUNNER_HOST"]
+RUNNER_NAMES += ["CLAUDE_CONFIG_DIR", "RUNNER_PORT", "RUNNER_HOST", "RUNNER_AGENT_MODE"]
+RUNNER_NAMES += ["RUNNER_PROXY_ALLOW", "RUNNER_AGENT_MEMORY", "RUNNER_AGENT_MOUNTS"]
+RUNNER_NAMES += ["RUNNER_CHECK_TIERS"]
 
 
 def git(*args: str, cwd: Path | None = None, git_dir: Path | None = None) -> str:
@@ -60,7 +62,7 @@ esac
 """
 
 
-def make_remote(tmp_path: Path) -> Path:
+def make_remote(tmp_path: Path, gate: str = GATE) -> Path:
     """A bare repository with `main` holding a lab with one passing test and a small gate."""
     bare = tmp_path / "remote.git"
     git("init", "--bare", "-b", "main", str(bare))
@@ -70,9 +72,9 @@ def make_remote(tmp_path: Path) -> Path:
     git("init", "-b", "main", cwd=seed)
     (seed / "lab" / "README.md").write_text("# lab\n")
     (seed / "lab" / "test_seed.py").write_text("def test_seed() -> None:\n    assert True\n")
-    gate = seed / "scripts" / "gate.sh"
-    gate.write_text(GATE.replace("{python}", sys.executable))
-    gate.chmod(0o755)
+    gate_file = seed / "scripts" / "gate.sh"
+    gate_file.write_text(gate.replace("{python}", sys.executable))
+    gate_file.chmod(0o755)
     git("add", "-A", cwd=seed)
     git("commit", "-m", "seed", cwd=seed)
     git("push", str(bare), "main", cwd=seed)
@@ -99,6 +101,7 @@ class Runner:
         self.process: subprocess.Popen | None = None
         self.url = ""
         self.secret = SECRET
+        self.in_container = False
 
     def start(self, **settings: str) -> None:
         port = int(settings.get("RUNNER_PORT") or free_port())
@@ -116,6 +119,7 @@ class Runner:
         env.update(self.env)
         env.update(settings)
         self.secret = env["RUNNER_SECRET"]
+        self.in_container = env.get("RUNNER_AGENT_MODE") == "container"
         with self.log.open("ab") as log:
             self.process = subprocess.Popen(
                 [sys.executable, "-m", "factory.runner"],
@@ -143,6 +147,11 @@ class Runner:
             if marker in environ:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.kill(int(entry.name), signal.SIGKILL)
+        if self.in_container:
+            ours = f"label=software-factory.runner={self.home}"
+            found = subprocess.run(["docker", "ps", "-aq", "--filter", ours], capture_output=True)
+            if found.stdout.split():
+                subprocess.run(["docker", "rm", "-f", *found.stdout.decode().split()])
 
     def kill(self) -> None:
         assert self.process is not None

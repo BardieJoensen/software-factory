@@ -12,10 +12,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from factory.runner.agent import agent_environment, stop_group
+from factory.runner import container
+from factory.runner.agent import agent_environment, stop_run
 from factory.runner.config import Config
 
-TIERS = ["1", "2"]  # tier 3 needs Docker, so it is not run here
 OUTPUT_LIMIT = 4000  # characters of the output kept in the run record
 LOG_TAIL = 64 * 1024  # bytes read back from the log: a gate may print far more
 
@@ -52,8 +52,8 @@ def run_checks(
     if not gate.is_file():
         failure = "the repository has no gate (scripts/gate.sh)"
     else:
-        for tier in TIERS:
-            failure = run_gate(config, gate, tier, log, started)
+        for tier in config.check_tiers:  # never 3: it needs Docker
+            failure = run_gate(config, run_id, gate, tier, log, started)
             if failure:
                 break
     # Masked before it is cut, so a secret cut in half is not left readable.
@@ -67,21 +67,30 @@ def run_checks(
 
 
 def run_gate(
-    config: Config, gate: Path, tier: str, log: Path, started: Callable[[int], None]
+    config: Config,
+    run_id: int,
+    gate: Path,
+    tier: str,
+    log: Path,
+    started: Callable[[int], None],
 ) -> str | None:
     """One tier of the gate. Returns why it failed, or None. Its output is appended to `log`.
 
     `started` gets the gate's pid, stored like the agent's: a runner that dies during the
     checks leaves the gate running in its own session, and the next start stops it.
     """
+    argv, env, name = [str(gate), tier], checks_environment(config), None
+    if config.container:
+        name = f"factory-run-{run_id}-checks-{tier}"
+        argv, env = container.wrap(config, name, argv, agent=False, stdin=False)
     with log.open("ab") as out:
         out.write(f"== scripts/gate.sh {tier}\n".encode())
         out.flush()
         try:
             process = subprocess.Popen(
-                [str(gate), tier],
+                argv,
                 cwd=config.work,
-                env=checks_environment(config),
+                env=env,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=subprocess.STDOUT,  # one stream, in the order it was written
@@ -93,10 +102,10 @@ def run_gate(
             started(process.pid)
             process.wait(timeout=config.check_limit)
         except subprocess.TimeoutExpired:
-            stop_group(process)
+            stop_run(process, name)
             return f"tier {tier} was stopped at the time limit of {config.check_limit} s"
         except BaseException:
-            stop_group(process)
+            stop_run(process, name)
             raise
         # The gate has ended. Anything it left running in its group goes too.
         with contextlib.suppress(ProcessLookupError, PermissionError):
