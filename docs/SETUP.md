@@ -28,6 +28,10 @@ RUNNER_HOST=172.17.0.1
 
 `RUNNER_HOST` is where `host.docker.internal` points inside the n8n container (D049). Check with `docker exec n8n grep host.docker.internal /etc/hosts`.
 
+Optional: `RUNNER_TIME_LIMIT` (the agent's limit, 1800 s), `RUNNER_CHECK_LIMIT` (each tier of the runner's own checks, 900 s), `RUNNER_AGENT_MODEL` (`sonnet`). The first checks download the project's packages into the agent's own HOME, so the first task takes a minute longer.
+
+Know before the first task: until S07, the code the agent writes (its tests, and the checks that run them) runs as your user and can read what you can, including this file (`docs/GATE.md`, D055). The factory acts only on your own issues, and the tokens are narrow; that is the protection for now.
+
 ## 4. One firewall rule
 
 n8n's Docker network may reach the runner's port, and nothing else is opened:
