@@ -142,6 +142,18 @@ class Repo:
         )
         self.git("checkout", "-B", branch, start)
 
+    def only_the_commit(self) -> None:
+        """Leave the clone holding exactly HEAD, for the checks.
+
+        The pointer to the git directory goes back (the agent may have changed it, and the
+        gate runs git), and every file git does not track goes, ignored ones too: a
+        conftest.py hidden by .gitignore, or a .venv the agent changed, would decide what
+        the checks see. The gate builds its own .venv again.
+        """
+        (self.config.work / ".git").write_text(f"gitdir: {self.config.git_dir}\n")
+        self.git("reset", "--hard")
+        self.git("clean", "-ffdx")
+
     def finish(self, branch: str, title: str) -> tuple[str | None, int]:
         """Commit what the agent left, push the branch if it is ahead of the remote's.
 

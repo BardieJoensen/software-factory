@@ -153,7 +153,8 @@ class Runs:
             changes = self.repo.changed_files(task.branch) if beyond_main > 0 else []
         except GitError as problem:
             return Outcome(replace(result, verdict="stuck", reason=f"after the agent: {problem}"))
-        flags = tuple(flags_for(changes))
+        # The agent chose the paths, and it holds a token: masked like its own words.
+        flags = tuple(self.mask(flag) for flag in flags_for(changes))
         # A branch continued from an earlier run is ahead of main already: what counts
         # is whether this run added a commit.
         if result.verdict == "done" and (beyond_main == 0 or self.repo.head() == before):
@@ -162,7 +163,10 @@ class Runs:
         if result.verdict != "done":
             return Outcome(result, commit, None, flags)
         # The agent says done. The runner checks for itself.
-        checks = run_checks(self.config, run_id, self.mask)
+        self.repo.only_the_commit()
+        checks = run_checks(
+            self.config, run_id, self.mask, lambda pid: self.store.set_agent_pid(run_id, pid)
+        )
         if not checks.passed:
             result = replace(result, verdict="stuck", reason=checks.failure)
         return Outcome(result, commit, checks, flags)

@@ -52,6 +52,11 @@ Not in the gate, run by hand and recorded:
 | `collect-results` waits for good on a `Building` task the runner has no run for | the 404 case is removed from `The run` | tier 3 |
 | The agent's summary closes another issue through the pull request | the closing keywords are not defused | tier 3 |
 | A pull request GitHub refuses fails `collect-results` at every poll | `Open the pull request` no longer continues on error | tier 3 |
+| The runner reports `done` although its checks failed | the check result is ignored | tier 2 |
+| The runner does not flag a change to an existing test | the test-file rule is removed | tier 2 |
+| The runner runs only tier 1 of its checks | tier 2 is dropped from the list | tier 2 |
+| The runner checks files the commit does not hold | the reset before the checks is skipped | tier 2 |
+| A runner killed during the checks leaves the gate running | the gate's pid is not stored | tier 2 |
 | A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
 | The runner ignores the time limit | the limit is dropped from the agent's wait | tier 2 |
 | The runner accepts a second task while one runs | the busy check is removed | tier 2 |
@@ -87,5 +92,9 @@ Not in the gate, run by hand and recorded:
 - Comments are read in one page of 100. On an issue with more, the newest comments, and so an answer, are not seen.
 - A `Waiting for you` label set by hand on an issue with no factory comment: any owner comment counts as the answer.
 - When GitHub refuses a pull request, n8n 2.46.4's GitHub node keeps only its own general message; GitHub's reason is only in the n8n execution.
+- **Code the agent wrote runs as the developer's user** (S06 checks, and the agent's own `uv run pytest`). It can read the runner's env file and, through `/proc`, the runner's environment, which holds the GitHub token. Only S07 (a container or a separate user) closes this. Until then, the factory relies on only the owner's issues being acted on and on the tokens being narrow.
+- The runner trusts the branch's own `scripts/gate.sh`. A change to it, or to what decides how tests run, is flagged (D054), not refused.
+- The checks run tiers 1 and 2 of the target repository's gate; tier 3 is not run by the runner. The real gate's `uv` setup in the agent's HOME (network, cache) is tested only live: the gate's tests use a small seeded gate.
+- A `Flagged` label stays on a pull request after a later run that is not flagged; the body of a pull request is written once, when it is opened, so a task sent back shows its later checks only in the issue comment.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.
 - The sandbox's network rule is tested from inside the container in S07; a misconfigured host firewall is not.

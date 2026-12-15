@@ -46,11 +46,13 @@ def remote(tmp_path: Path) -> Path:
 
 
 # The seeded repository's gate. Tier 1 runs the lab's tests, tier 2 passes and writes down the
-# environment it was started with, anything else is a usage error (exit 2, like the real gate).
+# environment it was started with (or fails, when the lab holds `fail-tier-2`), anything else
+# is a usage error (exit 2, like the real gate).
 GATE = """#!/bin/sh
 case "$1" in
   1) exec "{python}" -m pytest -q lab ;;
-  2) exec "{python}" -c "import json, os; json.dump(dict(os.environ), open('gate-env.json','w'))" ;;
+  2) if [ -e lab/fail-tier-2 ]; then echo "tier 2 refused the change"; exit 1; fi
+     exec "{python}" -c "import json, os; json.dump(dict(os.environ), open('gate-env.json','w'))" ;;
   *) echo "usage: scripts/gate.sh [1|2|3]" >&2; exit 2 ;;
 esac
 """

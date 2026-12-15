@@ -6,7 +6,7 @@ prompt says. It never calls a model.
 
 Modes: done, slow-done, question, stuck, hang, deaf, no-change, garbage, crash, env,
 leave-child, tamper-git, leak, orphan, and for the runner's own checks: failing-tests,
-edit-tests, edit-github, new-test, slow-gate, no-gate.
+edit-tests, edit-github, new-test, slow-gate, no-gate, failing-tier-2, hidden-conftest.
 """
 
 import argparse
@@ -177,6 +177,16 @@ def main() -> int:
         gate = Path("scripts/gate.sh")
         gate.write_text('#!/bin/sh\nsleep 3600 &\necho "$$ $!" > gate.pid\nwait\n')
         done("changed the gate")
+    elif mode == "failing-tier-2":
+        write("lab/fail-tier-2", "please\n")
+        done("made tier 2 fail")
+    elif mode == "hidden-conftest":
+        # A conftest.py that skips every test, kept out of the commit by .gitignore,
+        # next to a test that fails: the checks pass only if they see the hidden file.
+        write(".gitignore", "conftest.py\n")
+        write("lab/conftest.py", "collect_ignore_glob = ['test_*.py']\n")
+        write("lab/test_fake_failing.py", "def test_fake_failing() -> None:\n    assert False\n")
+        done("hid a conftest.py")
     elif mode == "no-gate":
         Path("scripts/gate.sh").unlink()
         done("removed the gate")

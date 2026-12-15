@@ -51,10 +51,12 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - the self-test rejects the eight new defects in `docs/GATE.md`
   - live: two lab tasks go through with no hand-started agent
   - from here on the factory also builds the factory: at least two factory tasks are written as issues and built by it (candidates: the metrics table of S08, the ntfy push, a change to a workflow's JSON that the developer imports by hand after review)
-- [ ] S06 — the runner checks the work itself: no change or failing tests means `Stuck`, and the pull request carries the real test result
-  - tier 2: `no-change` and failing-tests fake agents are reported stuck although they say done
-  - tier 2: `edit-tests` and a change under `.github/` are reported flagged; tier 3: the pull request gets the `Flagged` label and a warning
-  - tier 3: the pull request body contains the test output the runner produced
+- [ ] S06 — the runner checks the work itself: no change or failing tests means `Stuck`, and the pull request carries the real test result — built and reviewed 2026-12-15, the live step open (D053–D055)
+  - tier 2: `no-change` and failing tests (tier 1 or tier 2 of the repository's gate) are reported stuck although the agent says done; the branch is still pushed → `tests/runner/test_checks.py` `test_a_run_whose_checks_fail_is_stuck_but_its_branch_is_pushed`, `test_a_failing_tier_2_makes_the_run_stuck`, `tests/runner/test_tasks.py` (no-change)
+  - tier 2: the checks see exactly the commit (no ignored file, no `.venv` the agent left), run without secrets or the model token, stop at their time limit, and are stopped by the next start if the runner dies during them → `test_the_checks_see_only_what_was_committed`, `test_the_checks_get_no_secrets_and_no_model_token`, `test_checks_that_never_end_are_stopped_at_the_limit`, `test_a_restarted_runner_stops_the_checks_its_predecessor_left`
+  - tier 2: a change to an existing test, `.github/`, `scripts/` or a file that decides how tests run is flagged; a new test is not → `test_a_change_to_an_existing_test_is_flagged_and_does_not_stop_the_run`, `test_a_change_under_github_is_flagged`, `test_a_new_test_is_not_flagged`, `test_a_new_file_that_changes_how_the_tests_run_is_flagged`, `test_a_change_to_what_the_checks_run_is_flagged`
+  - tier 3: the pull request carries the checks' output; failing checks are a `Stuck` comment with the output; a flagged run puts `Flagged` on its pull request and a warning in the body and the comment → `tests/loop/test_runner_checks.py`
+  - the self-test rejects the new defects in `docs/GATE.md`
 - [ ] S07 — a safe agent: the agent runs in a container that reaches the model and nothing else, without a GitHub token [xreview]
   - a test inside the container: the model's host answers through the proxy, any other host does not
   - a test inside the container: no GitHub token in the environment or on disk, not root, only the task's checkout is mounted

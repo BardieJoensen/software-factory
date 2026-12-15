@@ -17,6 +17,7 @@ from factory.runner.config import Config
 
 TIERS = ["1", "2"]  # tier 3 needs Docker, so it is not run here
 OUTPUT_LIMIT = 4000  # characters of the output kept in the run record
+LOG_TAIL = 64 * 1024  # bytes read back from the log: a gate may print far more
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,12 @@ def checks_environment(config: Config) -> dict[str, str]:
     return env
 
 
-def run_checks(config: Config, run_id: int, mask: Callable[[str], str]) -> Checks:
+def run_checks(
+    config: Config,
+    run_id: int,
+    mask: Callable[[str], str],
+    started: Callable[[int], None] = lambda pid: None,
+) -> Checks:
     """Run `scripts/gate.sh 1`, then `scripts/gate.sh 2`, in the clone. Stop at the first failure.
 
     What the gate prints goes to a log file of the run, and its last 4000 characters,
@@ -47,18 +53,27 @@ def run_checks(config: Config, run_id: int, mask: Callable[[str], str]) -> Check
         failure = "the repository has no gate (scripts/gate.sh)"
     else:
         for tier in TIERS:
-            failure = run_gate(config, gate, tier, log)
+            failure = run_gate(config, gate, tier, log, started)
             if failure:
                 break
     # Masked before it is cut, so a secret cut in half is not left readable.
-    output = mask(log.read_text(encoding="utf-8", errors="replace"))[-OUTPUT_LIMIT:]
+    with log.open("rb") as written:
+        written.seek(max(0, log.stat().st_size - LOG_TAIL))
+        tail = written.read().decode("utf-8", errors="replace")
+    output = mask(tail)[-OUTPUT_LIMIT:]
     if failure:
         return Checks(False, output, f"the runner's checks failed: {failure}")
     return Checks(True, output)
 
 
-def run_gate(config: Config, gate: Path, tier: str, log: Path) -> str | None:
-    """One tier of the gate. Returns why it failed, or None. Its output is appended to `log`."""
+def run_gate(
+    config: Config, gate: Path, tier: str, log: Path, started: Callable[[int], None]
+) -> str | None:
+    """One tier of the gate. Returns why it failed, or None. Its output is appended to `log`.
+
+    `started` gets the gate's pid, stored like the agent's: a runner that dies during the
+    checks leaves the gate running in its own session, and the next start stops it.
+    """
     with log.open("ab") as out:
         out.write(f"== scripts/gate.sh {tier}\n".encode())
         out.flush()
@@ -75,6 +90,7 @@ def run_gate(config: Config, gate: Path, tier: str, log: Path) -> str | None:
         except OSError as problem:
             return f"tier {tier} could not be started: {problem}"
         try:
+            started(process.pid)
             process.wait(timeout=config.check_limit)
         except subprocess.TimeoutExpired:
             stop_group(process)
@@ -100,8 +116,20 @@ def is_test_file(path: str) -> bool:
 
 # What decides what the checks run and install. The runner runs the branch's own gate,
 # so an agent that rewrote it (to `exit 0`, say) would pass. Flagged, not refused: a
-# task on the factory itself may change the gate for good reasons.
-CHECK_CONFIG = ("pyproject.toml", "uv.lock")
+# task on the factory itself may change the gate for good reasons. File names count at
+# any depth and whether the file is new or not: a new conftest.py can skip every test.
+CHECK_CONFIG = {
+    "pyproject.toml",
+    "uv.lock",
+    "conftest.py",
+    "pytest.ini",
+    "tox.ini",
+    "setup.cfg",
+    "ruff.toml",
+    ".ruff.toml",
+    "sitecustomize.py",
+    "usercustomize.py",
+}
 
 
 def flags_for(changes: Iterable[tuple[str, str]]) -> list[str]:
@@ -115,7 +143,7 @@ def flags_for(changes: Iterable[tuple[str, str]]) -> list[str]:
     for status, path in changes:
         if path.startswith(".github/"):
             flags.append(f"changes {path}")
-        elif path.startswith("scripts/") or path in CHECK_CONFIG:
+        elif path.startswith("scripts/") or path.rsplit("/", 1)[-1] in CHECK_CONFIG:
             flags.append(f"changes {path}, which the runner's checks depend on")
         elif is_test_file(path) and status != "A":
             flags.append(f"changes the existing test {path}")

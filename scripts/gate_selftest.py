@@ -323,6 +323,18 @@ def done_without_change_accepted(scratch: Path) -> None:
     )
 
 
+def checks_skip_tier_2(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/checks.py", 'TIERS = ["1", "2"]', 'TIERS = ["1"]')
+
+
+def checks_see_uncommitted_files(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/runs.py", "self.repo.only_the_commit()", "pass")
+
+
+def checks_not_recorded(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/checks.py", "started(process.pid)", "pass")
+
+
 def done_although_checks_failed(scratch: Path) -> None:
     edit_source(scratch, "factory/runner/runs.py", "if not checks.passed:", "if False:")
 
@@ -613,6 +625,24 @@ CASES = [
         done_although_checks_failed,
         "2",
         "a run whose checks failed was not reported stuck",
+    ),
+    Case(
+        "the runner runs only tier 1 of its checks",
+        checks_skip_tier_2,
+        "2",
+        "a run whose tier 2 failed was not reported stuck",
+    ),
+    Case(
+        "the runner checks files that the commit does not hold",
+        checks_see_uncommitted_files,
+        "2",
+        "an ignored conftest.py hid a failing test",
+    ),
+    Case(
+        "the runner does not record the process of its checks",
+        checks_not_recorded,
+        "2",
+        "the checks left by a dead runner still run after a restart",
     ),
     Case(
         "the runner does not flag a change to an existing test",

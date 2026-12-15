@@ -121,6 +121,40 @@ def test_a_continued_branch_is_flagged_for_the_whole_branch(start_runner: StartR
     assert second["flagged"] is True, "an earlier run's change to a test was forgotten"
 
 
+def test_a_failing_tier_2_makes_the_run_stuck(start_runner: StartRunner) -> None:
+    run = start_runner().run_task(62, "failing-tier-2")
+    assert run["status"] == "stuck", f"a run whose tier 2 failed was not reported stuck: {run}"
+    assert "tier 2" in run["reason"], f"the reason does not name tier 2: {run}"
+    assert "tier 2 refused the change" in run["checks"]["output"]
+
+
+def test_the_checks_see_only_what_was_committed(start_runner: StartRunner) -> None:
+    run = start_runner().run_task(63, "hidden-conftest")
+    assert run["status"] == "stuck", f"an ignored conftest.py hid a failing test: {run}"
+    assert "test_fake_failing" in run["checks"]["output"]
+
+
+def test_a_restarted_runner_stops_the_checks_its_predecessor_left(
+    start_runner: StartRunner,
+) -> None:
+    runner = start_runner()
+    assert runner.post(64, "slow-gate").status_code == 202
+    pid_file = runner.home / "work/gate.pid"
+    deadline = time.monotonic() + 15
+    while not pid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    shell, child = (int(p) for p in pid_file.read_text().split())
+    runner.kill()
+    assert not gone(shell), "the gate died with the runner; the test proves nothing"
+
+    runner.start()
+    deadline = time.monotonic() + 5
+    while not (gone(shell) and gone(child)) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert gone(shell) and gone(child), "the checks left by a dead runner still run after a restart"
+    assert runner.get("/results/64").json()["status"] == "stuck"
+
+
 def test_checks_that_never_end_are_stopped_at_the_limit(start_runner: StartRunner) -> None:
     runner = start_runner(RUNNER_CHECK_LIMIT="2")
     started = time.monotonic()
@@ -178,6 +212,17 @@ def test_flags_name_what_changed() -> None:
         "changes .github/CODEOWNERS",
     ], "the flags do not name what was changed"
     assert flags_for([("A", "lab/test_new.py"), ("M", "lab/app.py")]) == []
+
+
+def test_a_new_file_that_changes_how_the_tests_run_is_flagged() -> None:
+    changes = [
+        ("A", "lab/conftest.py"),
+        ("A", "lab/pytest.ini"),
+        ("A", "lab/pyproject.toml"),
+        ("A", "setup.cfg"),
+        ("A", "sitecustomize.py"),
+    ]
+    assert len(flags_for(changes)) == 5, f"a new test configuration was not flagged: {changes}"
 
 
 def test_a_change_to_what_the_checks_run_is_flagged() -> None:
