@@ -132,3 +132,21 @@ Its `pullRequest` resource has `create`, `get`, `update` and more, so S05 opens 
 
 ## D039 — 2026-12-15 — The cut line is applied: S09 is dropped [auto]
 D024 set the rule: if S05 is not live by the evening of Mon 14 Dec, the AI review (S09) is dropped. On Tue 15 Dec S02 was built but not yet live and S03–S05 were not started, so S09 is out. S07 is next in line under the same rule (green by Wed 16 Dec, or handed in as tested but not live).
+
+## D040 — 2026-12-15 — The runner's API: one task in, the latest run per issue out [auto]
+`POST /tasks` takes `issue`, `title`, `author`, `spec` and the comments, and answers 202 at once (400 bad input, 401 no secret, 403 not the owner, 409 busy). `GET /results/<issue>` gives the latest run of an issue and `GET /results` the last 100. n8n will poll `GET /results/<issue>` for each issue labelled `Building` and act only on a finished run, so the label itself is the acknowledgement and no extra endpoint is needed. Every route but `/health` needs `Authorization: Bearer <RUNNER_SECRET>`, compared in constant time.
+
+## D041 — 2026-12-15 — The runner commits and pushes after every verdict, on the branch it continues [auto]
+The runner keeps its own clone in `RUNNER_HOME/work`. A run starts from `origin/issue-N` when that branch exists, else from `origin/main`. Whatever the agent left is committed as "software-factory runner" and pushed for every verdict, so work done before a question is there when the answer comes. `done` with no commit beyond `main` becomes `stuck` ("changed nothing"), which is the first of the runner's own checks (S06 adds the rest).
+
+## D042 — 2026-12-15 — Children of the runner get an allowlisted environment, and git ignores the developer's config [auto]
+The agent and git inherit only `PATH, HOME, LANG, LC_ALL, TERM, TMPDIR`; the agent also gets its own `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN` (D011), git gets the runner's GitHub token through an inline credential helper and only for fetch and push. Git also runs with `GIT_CONFIG_GLOBAL=/dev/null`: the developer's `~/.gitconfig` has a `gh auth git-credential` helper for github.com, so without this the runner's git could push with the developer's own broad token. Found by the parent when reading the builder's code, now a tier 2 test and a self-test case. Hooks are off in the runner's git, because the agent could write one into the clone.
+
+## D043 — 2026-12-15 — The agent's prompt is a versioned file, and the verdict a JSON schema [auto]
+`factory/prompts/agent-task-v1.md` has the course's four parts (task, context, constraints, done) plus how to end: `done` with a summary, `question` with one specific question instead of a guess, or `stuck` with a reason. The prompt goes in on stdin (a variadic flag would swallow a positional prompt, and stdin keeps it out of `ps`). The verdict schema is `factory/runner/verdict.schema.json`, passed with `--json-schema`; `read_result` in `factory/runner/agent.py` is the only code that knows Claude Code's output shape, and anything it cannot use becomes `stuck` with the reason.
+
+## D044 — 2026-12-15 — The runner's settings live in a private env file [auto]
+`scripts/runner.sh` reads `~/.config/software-factory/runner.env` (or `RUNNER_ENV_FILE`) and refuses it when group or others have any permission. It holds `FACTORY_OWNER`, `RUNNER_SECRET`, `RUNNER_REMOTE`, `RUNNER_GITHUB_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN`. Run data, the clone, the agent's config directory and the logs live in `~/.local/share/software-factory/runner`, outside the repository, so the agent's checkout is not nested in the developer's.
+
+## D045 — 2026-12-15 — S03 and S04 were built in parallel [auto]
+S04 was built by a delegated builder in its own worktree from a written contract while the parent built S03, to win a day before the hand-in. The two met in `scripts/gate_selftest.py` only, merged by hand. The parent read the runner's code before accepting it, which found D042.

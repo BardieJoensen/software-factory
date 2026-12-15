@@ -1,14 +1,18 @@
 """Start the runner: `uv run python -m factory.runner`."""
 
-import os
+import sys
 
 from factory.runner.app import create_app
+from factory.runner.config import Config, ConfigError
 
 
 def main() -> None:
-    host = os.environ.get("RUNNER_HOST", "127.0.0.1")
-    port = int(os.environ.get("RUNNER_PORT", "8377"))
-    create_app().run(host=host, port=port)
+    try:
+        config = Config.from_env()
+    except ConfigError as problem:
+        print(f"runner: {problem}", file=sys.stderr)
+        sys.exit(2)
+    create_app(config).run(host=config.host, port=config.port)
 
 
 if __name__ == "__main__":

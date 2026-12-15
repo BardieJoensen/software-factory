@@ -27,12 +27,16 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - only the owner's issues and pull requests count; the factory's own pull requests and tasks sent back from QA are left alone; a second run writes nothing → tier 3 `test_only_the_owners_pull_requests_and_issues_count`, `test_the_factorys_own_pull_request_is_left_to_the_factory`, `test_nothing_else_is_touched`, `test_a_second_run_changes_nothing`; tier 1 lint (pull requests read without the owner filter)
   - tier 1 runs the lab's own tests once `lab/` has Python code → self-test "a lab test fails"
   - live: the first lab task goes through with the agent started by hand
-- [ ] S04 — basic B, the runner: n8n hands over a task and gets back done, question or stuck without the developer [xreview]
-  - tier 2: `POST /tasks` answers at once; the work happens on branch `issue-N`; the branch is pushed; `GET /results` returns the verdict
-  - tier 2: a second task gets 409; a hanging agent is stopped at the limit and reported stuck; a non-owner task is refused
-  - tier 2: when branch `issue-N` already exists (a retry from `Stuck`, a task sent back from `Your QA`), the runner continues on it instead of failing or starting over
-  - tier 2: every run is stored with start, end, outcome, cost and turns from the first run on, so the evaluation covers every task and S08 only has to report
-  - the real agent, run once by hand through the runner, returns a schema-valid verdict with cost and turns
+- [ ] S04 — basic B, the runner: n8n hands over a task and gets back done, question or stuck without the developer [xreview] — built 2026-12-15, reviews and the real run open (D040–D045)
+  - `POST /tasks` answers at once; the work happens on branch `issue-N`; the branch is pushed; `GET /results/<issue>` and `GET /results` return the verdict → tier 2 `test_a_task_is_accepted_at_once_and_its_work_is_pushed`
+  - a second task gets 409; a hanging agent is stopped at the limit (SIGTERM, then SIGKILL to its process group) and reported stuck; a non-owner task gets 403; no secret gets 401 → tier 2 `test_a_second_task_is_refused_while_one_runs`, `test_a_hanging_agent_is_stopped_at_the_time_limit`, `test_an_agent_that_ignores_sigterm_is_killed`, `test_who_may_send_a_task`, `test_bad_input_is_a_400`
+  - question, stuck, unreadable output and a crash are reported as such; done without a change is stuck → tier 2 `test_the_agent_can_ask_or_give_up_and_the_runner_reports_it`, `test_done_without_a_change_is_stuck`; unit `tests/runner/test_agent_result.py`
+  - when branch `issue-N` already exists (a retry from `Stuck`, a task sent back from `Your QA`), the runner continues on it → tier 2 `test_an_existing_branch_is_continued`
+  - every run is stored with start, end, outcome, cost and turns, and survives a restart; a run cut off by a restart becomes stuck → tier 2 `test_every_run_is_stored_and_survives_a_restart`, `test_a_run_left_running_by_a_killed_runner_becomes_stuck`
+  - the agent gets no secret and no stranger's comment; the runner's git never uses the developer's git config → tier 2 `test_the_agent_gets_no_secrets`, `test_a_strangers_comment_never_reaches_the_agent`, `test_the_runners_git_ignores_the_developers_git_config`
+  - the runner refuses to start without its settings or with an env file others can read → tier 2 `test_the_runner_refuses_to_start_without_its_settings`, `tests/runner/test_runner_script.py`
+  - the self-test rejects the six runner defects in `docs/GATE.md`
+  - live: the real agent, run once by hand through the runner, returns a schema-valid verdict with cost and turns
 - [ ] S05 — basic B, the loop closes: the factory opens the pull request, posts the agent's question, and starts again when the developer answers
   - tier 3: done → pull request and `Your QA`; question → comment and `Waiting for you`; owner answer → `Approved` and a new run that includes the answer; stuck → `Stuck`
   - tier 3: a task the developer sends back from `Your QA` (comment, then `Approved`) runs again with the developer's comments in the agent's input, on the same branch, and no second pull request is opened (the brief's extension "review comments back to the agent")

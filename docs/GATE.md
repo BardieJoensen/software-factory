@@ -43,6 +43,12 @@ Not in the gate, run by hand and recorded:
 | `start-task` starts a second task while one is `Building` | the "nothing is building" condition is removed | tier 3 |
 | `track-prs` acts on a stranger's pull request | the owner filter on pull requests compares a constant | tier 1 and tier 3 |
 | A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
+| The runner ignores the time limit | the limit is dropped from the agent's wait | tier 2 |
+| The runner accepts a second task while one runs | the busy check is removed | tier 2 |
+| The runner accepts a task from someone who is not the owner | the owner check is removed | tier 2 |
+| The runner accepts done when the agent changed nothing | the no-change check is removed | tier 2 |
+| The agent gets a copy of the runner's environment, tokens included | the allowlist is replaced by `dict(environ)` | tier 2 |
+| The runner's git uses the developer's git config (and so their `gh` credential helper) | `GIT_CONFIG_GLOBAL` is removed from the git environment | tier 2 |
 | Docker is missing, or its daemon does not answer | the command is hidden from, or broken on, the gate's PATH | exit 2 before any tier |
 
 `scripts/gate-selftest.sh` injects each defect into a scratch copy and requires the gate to fail with the failing assertion's own evidence in the output and the expected exit code. A test's name is not accepted as evidence: it is also printed when the test breaks for an unrelated reason. When a real defect gets past the gate, add it here as a new row.
@@ -59,5 +65,8 @@ Not in the gate, run by hand and recorded:
 - The quality of the AI step's output. `scripts/eval-prompt.sh` catches regressions against its criteria; whether a specification is good is the developer's call at `Ready for approval`.
 - A task sent back from `Your QA` whose pull request was opened by hand (basic A, before the runner existed) goes back to `Your QA` within two minutes of reaching `Building`, because `track-prs` cannot tell that run from a hand-started one. The factory's own pull requests carry the marker `<!-- factory:pr -->` and are left alone. Send such a task back by closing the pull request and approving again.
 - `track-prs` reads every pull request and every issue on each run. That is fine at this project's size (tens), not at hundreds.
+- Before S07 the agent runs on the host as the developer's user. Its environment holds no token, and its tools are limited to editing files and running `uv run pytest` and `uv run ruff`, but a test it writes is code that can read any file the developer can. S07's container is the boundary; until then this is a known risk, stated in the report.
+- Stopping the runner does not stop a running agent; the run is marked stuck at the next start. A failed push is not retried, and the next run's reset loses that commit (the log keeps the agent's output). A branch that has fallen behind `main` is continued without merging `main`.
+- The real agent's output format (`structured_output`, `total_cost_usd`, `num_turns`) is checked by one real run, not by the gate: the fake agent prints what the runner expects.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.
 - The sandbox's network rule is tested from inside the container in S07; a misconfigured host firewall is not.
