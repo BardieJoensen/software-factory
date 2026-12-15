@@ -57,6 +57,8 @@ Not in the gate, run by hand and recorded:
 | The runner runs only tier 1 of its checks | tier 2 is dropped from the list | tier 2 |
 | The runner checks files the commit does not hold | the reset before the checks is skipped | tier 2 |
 | A runner killed during the checks leaves the gate running | the gate's pid is not stored | tier 2 |
+| The pull request does not carry the runner's checks | the checks are dropped from its body | tier 3 |
+| A flagged run's pull request is not labelled `Flagged` | the `Flagged?` branch is cut | tier 3 |
 | A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
 | The runner ignores the time limit | the limit is dropped from the agent's wait | tier 2 |
 | The runner accepts a second task while one runs | the busy check is removed | tier 2 |

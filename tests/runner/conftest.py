@@ -4,8 +4,10 @@ The fake agent (tests/fakes/fake_agent.py) takes its mode from a line in the
 prompt, so a test chooses what the agent does through the task's specification.
 """
 
+import contextlib
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -128,6 +130,19 @@ class Runner:
         if self.process is not None and self.process.poll() is None:
             self.process.terminate()
             self.process.wait(timeout=10)
+        # The runner stops what its predecessor left only at its next start. A test's runner
+        # is not started again, so an agent or a gate it left behind is stopped here.
+        marker = f"CLAUDE_CONFIG_DIR={self.home / 'claude-config'}".encode()
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                environ = (entry / "environ").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if marker in environ:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(int(entry.name), signal.SIGKILL)
 
     def kill(self) -> None:
         assert self.process is not None

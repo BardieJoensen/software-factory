@@ -272,6 +272,23 @@ def summary_closes_issues(scratch: Path) -> None:
     edit_workflow(scratch, change, COLLECT)
 
 
+def pull_request_without_checks(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        parameters = node(workflow, "Open the pull request")["parameters"]
+        checks = " + $('The run').item.json.checks }}"
+        assert parameters["body"].endswith(checks), "the self-test no longer matches the body"
+        parameters["body"] = parameters["body"][: -len(checks)] + " }}"
+
+    edit_workflow(scratch, change, COLLECT)
+
+
+def flagged_pull_request_not_labelled(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        del workflow["connections"]["Flagged?"]
+
+    edit_workflow(scratch, change, COLLECT)
+
+
 def refused_pull_request_fails(scratch: Path) -> None:
     def change(workflow: dict) -> None:
         del node(workflow, "Open the pull request")["onError"]
@@ -571,6 +588,18 @@ CASES = [
         summary_closes_issues,
         "3",
         "the agent's summary can close another issue",
+    ),
+    Case(
+        "the pull request does not carry the runner's checks (loop)",
+        pull_request_without_checks,
+        "3",
+        "no check result",
+    ),
+    Case(
+        "a flagged run's pull request is not labelled Flagged (loop)",
+        flagged_pull_request_not_labelled,
+        "3",
+        "nothing was labelled Flagged",
     ),
     Case(
         "a pull request GitHub refuses fails collect-results at every poll (loop)",

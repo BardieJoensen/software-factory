@@ -152,9 +152,16 @@ def get_issue(owner: str, repo: str, number: int) -> Response:
 
 @app.patch("/repos/<owner>/<repo>/issues/<int:number>")
 def edit_issue(owner: str, repo: str, number: int) -> Response:
+    body = request.get_json(force=True)
+    if number in PULLS and set(body) <= {"labels"}:
+        # A pull request is an issue to GitHub's labels: the issues API sets them.
+        if not all(isinstance(name, str) for name in body.get("labels", [])):
+            return Response('{"message": "Validation Failed"}', 422, mimetype="application/json")
+        PULLS[number]["labels"] = [_label(name) for name in body.get("labels", [])]
+        LOG.append({"issue": number, "action": "labels", "labels": list(body.get("labels", []))})
+        return jsonify(PULLS[number])
     if number not in ISSUES:
         return Response('{"message": "Not Found"}', 404, mimetype="application/json")
-    body = request.get_json(force=True)
     issue = ISSUES[number]
     if "labels" in body:
         if not all(isinstance(name, str) for name in body["labels"]):
