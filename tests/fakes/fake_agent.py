@@ -103,9 +103,10 @@ def main() -> int:
         if mode == "slow-done":
             time.sleep(2)
         write("lab/fake_output.txt", prompt)
-        say({"verdict": "done", "summary": "wrote lab/fake_output.txt"})
+        summary = re.findall(r"^fake-agent-summary:\s*(.+)$", prompt, re.MULTILINE)
+        say({"verdict": "done", "summary": summary[-1] if summary else "wrote lab/fake_output.txt"})
     elif mode == "question":
-        write("lab/fake_wip.txt", "work in progress\n")
+        write("lab/fake_wip.txt", prompt)
         say({"verdict": "question", "summary": "half done", "question": "Which format?"})
     elif mode == "stuck":
         say({"verdict": "stuck", "summary": "gave up", "reason": "the tests cannot run"})

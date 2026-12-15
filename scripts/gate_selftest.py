@@ -248,6 +248,37 @@ def second_pull_request(scratch: Path) -> None:
     edit_workflow(scratch, change, COLLECT)
 
 
+def unknown_building_task_waits(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        fields = node(workflow, "The run")["parameters"]["assignments"]["assignments"]
+        status = next(f for f in fields if f["name"] == "status")
+        assert ", 404: 'stuck'" in status["value"], (
+            "the self-test no longer matches collect-results"
+        )
+        status["value"] = status["value"].replace(", 404: 'stuck'", "")
+
+    edit_workflow(scratch, change, COLLECT)
+
+
+def summary_closes_issues(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        parameters = node(workflow, "Open the pull request")["parameters"]
+        start = parameters["body"].index("String($('The run').item.json.summary).replace(")
+        end = parameters["body"].index(" + '\\n\\nBuilt by the factory")
+        parameters["body"] = (
+            parameters["body"][:start] + "$('The run').item.json.summary" + parameters["body"][end:]
+        )
+
+    edit_workflow(scratch, change, COLLECT)
+
+
+def refused_pull_request_fails(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        del node(workflow, "Open the pull request")["onError"]
+
+    edit_workflow(scratch, change, COLLECT)
+
+
 def failing_lab_test(scratch: Path) -> None:
     tests = scratch / "lab" / "tests"
     tests.mkdir(parents=True)
@@ -501,6 +532,24 @@ CASES = [
     Case(
         "a task sent back from QA gets a second pull request (loop)",
         second_pull_request,
+        "3",
+        "issue 50 did not go round again",
+    ),
+    Case(
+        "collect-results waits for good on a Building task the runner does not know (loop)",
+        unknown_building_task_waits,
+        "3",
+        "issue 56 stayed Building",
+    ),
+    Case(
+        "the agent's summary can close another issue through the pull request (loop)",
+        summary_closes_issues,
+        "3",
+        "the agent's summary can close another issue",
+    ),
+    Case(
+        "a pull request GitHub refuses fails collect-results at every poll (loop)",
+        refused_pull_request_fails,
         "3",
         "n8n execute factory-collect-results failed",
     ),

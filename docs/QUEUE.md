@@ -40,13 +40,15 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - the agent's prompt is `factory/prompts/agent-task-v2.md` (D048)
   - the self-test rejects the six runner defects in `docs/GATE.md`
   - live: the real agent, run once by hand through the runner, returns a schema-valid verdict with cost and turns
-- [ ] S05 — basic B, the loop closes: the factory opens the pull request, posts the agent's question, and starts again when the developer answers — built 2026-12-15, review and live steps open (D049–D051)
+- [ ] S05 — basic B, the loop closes: the factory opens the pull request, posts the agent's question, and starts again when the developer answers — built and reviewed 2026-12-15, the live step open (D049–D052)
   - `start-task` hands the oldest approved task to the runner with the newest specification and the owner's comments since it, and sets `Building` only when the runner answered 202 → tier 3 `tests/loop/test_runner_loop.py` (real workflows, real runner, fake agent) `test_the_runner_gets_the_specification_and_only_the_owners_comments`, `test_a_task_waits_while_the_runner_is_down`
   - done → pull request (`issue-N` into `main`, marker, "Closes #N") and `Your QA`; question → comment and `Waiting for you`; owner answer → `Approved` and a new run that includes the answer; stuck → comment with the reason and `Stuck` → tier 3 `test_a_done_task_gets_a_pull_request_and_your_qa`, `test_a_question_waits_for_the_developer_and_the_answer_starts_a_new_run`, `test_a_stuck_task_says_why`, `test_only_the_owners_answer_approves_a_waiting_task`
   - a task the developer sends back from `Your QA` (comment, then `Approved`) runs again with the comments, on the same branch, and no second pull request is opened → tier 3 `test_a_task_sent_back_from_qa_continues_on_its_pull_request`
+  - no task stays `Building` for good: a task the runner has no run for, and a done task whose pull request GitHub refuses, end `Stuck` with the reason → tier 3 `test_a_building_task_the_runner_does_not_know_is_stuck`, `test_a_refused_pull_request_makes_the_task_stuck_once`
+  - the newest specification is sent, and nothing written before it; the agent's summary cannot close another issue → tier 3 `test_the_runner_gets_the_newest_specification_and_nothing_before_it`, `test_a_done_task_gets_a_pull_request_and_your_qa`
   - tier 1: `Approved` is set by a workflow only on the answered-question path → `test_lint_allows_approved_only_after_the_developers_answer`
   - tier 1: the HTTP Request node calls only the runner (POST /tasks, GET /results/) with the runner's header credential, never a secret in the JSON; the GitHub node never merges and opens pull requests only from `issue-N` into `main` → `test_lint_rejects_the_runners_secret_in_the_json` and four more in `tests/static/test_workflows.py`
-  - the self-test rejects the five new defects in `docs/GATE.md`
+  - the self-test rejects the eight new defects in `docs/GATE.md`
   - live: two lab tasks go through with no hand-started agent
   - from here on the factory also builds the factory: at least two factory tasks are written as issues and built by it (candidates: the metrics table of S08, the ntfy push, a change to a workflow's JSON that the developer imports by hand after review)
 - [ ] S06 — the runner checks the work itself: no change or failing tests means `Stuck`, and the pull request carries the real test result

@@ -234,7 +234,7 @@
               "id": "d5000000-0000-4000-8000-000000000005",
               "name": "status",
               "type": "string",
-              "value": "={{ ($json.statusCode ?? 0) === 200 ? ($json.body?.status ?? '') : '' }}"
+              "value": "={{ ({ 200: $json.body?.status ?? '', 404: 'stuck' })[$json.statusCode ?? 0] ?? '' }}"
             },
             {
               "id": "d5000000-0000-4000-8000-000000000006",
@@ -246,7 +246,7 @@
               "id": "d5000000-0000-4000-8000-000000000007",
               "name": "comment",
               "type": "string",
-              "value": "={{ $json.body?.status === 'done' ? '<!-- factory:done -->\\n**The agent is done.** ' + ($json.body.summary ?? '') + '\\n\\nThe pull request is ready for your review. Cost: $' + Number($json.body.cost_usd ?? 0).toFixed(2) + ', ' + ($json.body.turns ?? 0) + ' turns.' : $json.body?.status === 'question' ? '<!-- factory:question -->\\n**The agent has a question:**\\n\\n' + String($json.body.question ?? '').split('\\n').map(l => '> ' + l).join('\\n') + '\\n\\nAnswer in a comment. The factory then approves the task again, and the agent continues with your answer.' : '<!-- factory:stuck -->\\n**The agent is stuck:** ' + ($json.body?.reason ?? '') + '\\n\\nTo try again, add a comment if it helps and set `Approved`. To drop the task, close the issue.' }}"
+              "value": "={{ $json.body?.status === 'done' ? '<!-- factory:done -->\\n**The agent is done.** ' + ($json.body.summary ?? '') + '\\n\\nThe pull request is ready for your review. Cost: $' + Number($json.body.cost_usd ?? 0).toFixed(2) + ', ' + ($json.body.turns ?? 0) + ' turns.' : $json.body?.status === 'question' ? '<!-- factory:question -->\\n**The agent has a question:**\\n\\n' + String($json.body.question ?? '').split('\\n').map(l => '> ' + l).join('\\n') + '\\n\\nAnswer in a comment. The factory then approves the task again, and the agent continues with your answer.' : '<!-- factory:stuck -->\\n**The agent is stuck:** ' + (($json.statusCode ?? 0) === 404 ? 'the runner has no run for this task. Was `Building` set by hand, or was the runner reset?' : ($json.body?.reason ?? '')) + '\\n\\nTo try again, add a comment if it helps and set `Approved`. To drop the task, close the issue.' }}"
             }
           ]
         },
@@ -400,7 +400,7 @@
         "base": "main",
         "head": "=issue-{{ $('The run').item.json.issue }}",
         "title": "=issue-{{ $('The run').item.json.issue }}: {{ $('The run').item.json.title }}",
-        "body": "={{ '<!-- factory:pr -->\\nCloses #' + $('The run').item.json.issue + '\\n\\n**What the agent did:** ' + $('The run').item.json.summary + '\\n\\nBuilt by the factory on branch `issue-' + $('The run').item.json.issue + '`.' }}",
+        "body": "={{ '<!-- factory:pr -->\\nCloses #' + $('The run').item.json.issue + '\\n\\n**What the agent did:** ' + String($('The run').item.json.summary).replace(/\\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\\b/gi, w => w[0] + '\\u200b' + w.slice(1)) + '\\n\\nBuilt by the factory on branch `issue-' + $('The run').item.json.issue + '`.' }}",
         "owner": {
           "__rl": true,
           "mode": "name",
@@ -417,49 +417,17 @@
           "id": "factoryGithub001",
           "name": "GitHub (factory)"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "a5000000-0000-4000-8000-000000000014",
-      "name": "Comment on the issue",
-      "type": "n8n-nodes-base.github",
-      "typeVersion": 1.1,
-      "position": [
-        3120,
-        0
-      ],
-      "parameters": {
-        "authentication": "accessToken",
-        "resource": "issue",
-        "operation": "createComment",
-        "issueNumber": "={{ $('The run').item.json.issue }}",
-        "body": "={{ $('The run').item.json.comment }}",
-        "owner": {
-          "__rl": true,
-          "mode": "name",
-          "value": "BardieJoensen"
-        },
-        "repository": {
-          "__rl": true,
-          "mode": "name",
-          "value": "software-factory"
-        }
-      },
-      "credentials": {
-        "githubApi": {
-          "id": "factoryGithub001",
-          "name": "GitHub (factory)"
-        }
-      }
-    },
-    {
-      "id": "a5000000-0000-4000-8000-000000000015",
-      "name": "Was it done?",
+      "name": "Was it opened?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        3380,
-        0
+        3120,
+        -200
       ],
       "parameters": {
         "conditions": {
@@ -473,7 +441,7 @@
           "conditions": [
             {
               "id": "c5000000-0000-4000-8000-000000000007",
-              "leftValue": "={{ $('The run').item.json.status === 'done' }}",
+              "leftValue": "={{ typeof $json.number === 'number' && !$json.error }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -487,12 +455,84 @@
       }
     },
     {
+      "id": "a5000000-0000-4000-8000-000000000015",
+      "name": "Label: Stuck (no pull request)",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        3380,
+        -300
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $('The run').item.json.issue }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Stuck"
+            }
+          ]
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
       "id": "a5000000-0000-4000-8000-000000000016",
-      "name": "Label: Your QA",
+      "name": "Comment: no pull request",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
       "position": [
         3640,
+        -300
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "createComment",
+        "issueNumber": "={{ $('The run').item.json.issue }}",
+        "body": "={{ '<!-- factory:stuck -->\\n**The agent is done, but GitHub refused the pull request:** ' + (typeof $('Open the pull request').item.json.error === 'string' ? $('Open the pull request').item.json.error : ($('Open the pull request').item.json.error?.message ?? JSON.stringify($('Open the pull request').item.json.error))) + '\\n\\nGitHub\\'s own message is in the n8n execution of `collect-results`. The work is on the branch `issue-' + $('The run').item.json.issue + '`: open the pull request by hand, or fix the cause and set `Approved`.' }}",
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000017",
+      "name": "Label: Your QA",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        3380,
         -100
       ],
       "parameters": {
@@ -526,13 +566,13 @@
       }
     },
     {
-      "id": "a5000000-0000-4000-8000-000000000017",
+      "id": "a5000000-0000-4000-8000-000000000018",
       "name": "Was it a question?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        3640,
-        100
+        2340,
+        200
       ],
       "parameters": {
         "conditions": {
@@ -546,7 +586,7 @@
           "conditions": [
             {
               "id": "c5000000-0000-4000-8000-000000000008",
-              "leftValue": "={{ $('The run').item.json.status === 'question' }}",
+              "leftValue": "={{ $json.status === 'question' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -560,13 +600,13 @@
       }
     },
     {
-      "id": "a5000000-0000-4000-8000-000000000018",
+      "id": "a5000000-0000-4000-8000-000000000019",
       "name": "Label: Waiting for you",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
       "position": [
-        3900,
-        0
+        3380,
+        100
       ],
       "parameters": {
         "authentication": "accessToken",
@@ -599,13 +639,13 @@
       }
     },
     {
-      "id": "a5000000-0000-4000-8000-000000000019",
+      "id": "a5000000-0000-4000-8000-000000000020",
       "name": "Label: Stuck",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
       "position": [
-        3900,
-        200
+        3380,
+        300
       ],
       "parameters": {
         "authentication": "accessToken",
@@ -638,7 +678,40 @@
       }
     },
     {
-      "id": "a5000000-0000-4000-8000-000000000020",
+      "id": "a5000000-0000-4000-8000-000000000021",
+      "name": "Comment on the issue",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        3640,
+        100
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "createComment",
+        "issueNumber": "={{ $('The run').item.json.issue }}",
+        "body": "={{ $('The run').item.json.comment }}",
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000022",
       "name": "Waiting for an answer",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
@@ -672,7 +745,7 @@
       }
     },
     {
-      "id": "a5000000-0000-4000-8000-000000000021",
+      "id": "a5000000-0000-4000-8000-000000000023",
       "name": "Get the comments",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -701,7 +774,7 @@
       }
     },
     {
-      "id": "a5000000-0000-4000-8000-000000000022",
+      "id": "a5000000-0000-4000-8000-000000000024",
       "name": "Was it answered?",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -730,7 +803,7 @@
       }
     },
     {
-      "id": "a5000000-0000-4000-8000-000000000023",
+      "id": "a5000000-0000-4000-8000-000000000025",
       "name": "Answered by the owner",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
@@ -764,7 +837,7 @@
       }
     },
     {
-      "id": "a5000000-0000-4000-8000-000000000024",
+      "id": "a5000000-0000-4000-8000-000000000026",
       "name": "Label: Approved (you answered)",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
@@ -919,7 +992,7 @@
         ],
         [
           {
-            "node": "Comment on the issue",
+            "node": "Was it a question?",
             "type": "main",
             "index": 0
           }
@@ -941,7 +1014,7 @@
       "main": [
         [
           {
-            "node": "Comment on the issue",
+            "node": "Label: Your QA",
             "type": "main",
             "index": 0
           }
@@ -959,25 +1032,14 @@
       "main": [
         [
           {
-            "node": "Comment on the issue",
+            "node": "Was it opened?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Comment on the issue": {
-      "main": [
-        [
-          {
-            "node": "Was it done?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Was it done?": {
+    "Was it opened?": {
       "main": [
         [
           {
@@ -988,7 +1050,18 @@
         ],
         [
           {
-            "node": "Was it a question?",
+            "node": "Label: Stuck (no pull request)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label: Stuck (no pull request)": {
+      "main": [
+        [
+          {
+            "node": "Comment: no pull request",
             "type": "main",
             "index": 0
           }
@@ -1007,6 +1080,39 @@
         [
           {
             "node": "Label: Stuck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label: Your QA": {
+      "main": [
+        [
+          {
+            "node": "Comment on the issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label: Waiting for you": {
+      "main": [
+        [
+          {
+            "node": "Comment on the issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label: Stuck": {
+      "main": [
+        [
+          {
+            "node": "Comment on the issue",
             "type": "main",
             "index": 0
           }

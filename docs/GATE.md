@@ -49,6 +49,9 @@ Not in the gate, run by hand and recorded:
 | A stranger's comment reaches the agent | the owner filter on comments is removed in `start-task` and in the runner | tier 3 |
 | The runner's secret is written into a workflow | an `Authorization` header with a value is added to a runner call | tier 1 |
 | A task sent back from QA gets a second pull request | the "has it a pull request?" check always says no | tier 3 (GitHub refuses, so the run fails) |
+| `collect-results` waits for good on a `Building` task the runner has no run for | the 404 case is removed from `The run` | tier 3 |
+| The agent's summary closes another issue through the pull request | the closing keywords are not defused | tier 3 |
+| A pull request GitHub refuses fails `collect-results` at every poll | `Open the pull request` no longer continues on error | tier 3 |
 | A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
 | The runner ignores the time limit | the limit is dropped from the agent's wait | tier 2 |
 | The runner accepts a second task while one runs | the busy check is removed | tier 2 |
@@ -80,5 +83,9 @@ Not in the gate, run by hand and recorded:
 - The owner filter on comments in `start-task` is proven only together with the runner's own filter: with one of the two removed, the agent still gets only the owner's comments. Each layer alone is tested where it lives (tier 2 for the runner).
 - When the runner is down or busy, an approved task stays `Approved` and is offered again every two minutes. Nothing tells the developer; the runner's absence shows only as a task that does not start.
 - The live route from the n8n container to the runner (`host.docker.internal` is `172.17.0.1` on this laptop, through ufw) is checked by the first live task, not by the gate, whose n8n shares the host's network.
+- The runner takes a task (202) and setting `Building` then fails: the task stays `Approved`, and once the run ends `start-task` sends it again, so it runs twice. Rare (a GitHub write failing right after a read), and visible as a failed execution in n8n.
+- Comments are read in one page of 100. On an issue with more, the newest comments, and so an answer, are not seen.
+- A `Waiting for you` label set by hand on an issue with no factory comment: any owner comment counts as the answer.
+- When GitHub refuses a pull request, n8n 2.46.4's GitHub node keeps only its own general message; GitHub's reason is only in the n8n execution.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.
 - The sandbox's network rule is tested from inside the container in S07; a misconfigured host firewall is not.
