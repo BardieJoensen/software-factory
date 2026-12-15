@@ -317,12 +317,24 @@
             },
             {
               "id": "d4000000-0000-4000-8000-000000000006",
-              "name": "finished",
+              "name": "issue_in_qa",
               "type": "boolean",
-              "value": "={{ $json.state === 'closed' }}"
+              "value": "={{ ($('Only issues written by the owner').all().map(i => i.json).find(i => 'issue-' + i.number === $json.head?.ref)?.labels ?? []).some(l => l.name === 'Your QA') }}"
             },
             {
               "id": "d4000000-0000-4000-8000-000000000007",
+              "name": "open",
+              "type": "boolean",
+              "value": "={{ $json.state === 'open' }}"
+            },
+            {
+              "id": "d4000000-0000-4000-8000-000000000008",
+              "name": "ends_the_task",
+              "type": "boolean",
+              "value": "={{ $json.merged_at != null || ($json.state === 'closed' && ($('Only issues written by the owner').all().map(i => i.json).find(i => 'issue-' + i.number === $json.head?.ref)?.labels ?? []).some(l => l.name === 'Your QA')) }}"
+            },
+            {
+              "id": "d4000000-0000-4000-8000-000000000009",
               "name": "by_the_factory",
               "type": "boolean",
               "value": "={{ String($json.body ?? '').startsWith('<!-- factory:pr -->') }}"
@@ -387,7 +399,7 @@
     },
     {
       "id": "a4000000-0000-4000-8000-000000000011",
-      "name": "Merged or closed?",
+      "name": "Does it end the task?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
@@ -406,7 +418,7 @@
           "conditions": [
             {
               "id": "c4000000-0000-4000-8000-000000000010",
-              "leftValue": "={{ $json.finished }}",
+              "leftValue": "={{ $json.ends_the_task }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -480,7 +492,7 @@
           "conditions": [
             {
               "id": "c4000000-0000-4000-8000-000000000011",
-              "leftValue": "={{ $json.issue_building }}",
+              "leftValue": "={{ $json.open }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -490,6 +502,16 @@
             },
             {
               "id": "c4000000-0000-4000-8000-000000000012",
+              "leftValue": "={{ $json.issue_building }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c4000000-0000-4000-8000-000000000013",
               "leftValue": "={{ $json.by_the_factory }}",
               "rightValue": "",
               "operator": {
@@ -641,14 +663,14 @@
       "main": [
         [
           {
-            "node": "Merged or closed?",
+            "node": "Does it end the task?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Merged or closed?": {
+    "Does it end the task?": {
       "main": [
         [
           {

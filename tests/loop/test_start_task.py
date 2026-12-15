@@ -33,6 +33,8 @@ def runs(github: FakeGitHub, n8n: N8n) -> TwoRuns:
             issue(6, "Waiting for you", title="Waiting for an answer"),
             issue(7, "Approved", title="Approved but closed", state="closed"),
             issue(8, "Approved", title="The newest approved task"),
+            # A stranger's issue in `Building` does not make the factory busy.
+            issue(9, "Building", title="A stranger's building task", author="a-stranger"),
         ]
     )
     n8n.execute(START_TASK)
@@ -57,5 +59,5 @@ def test_a_task_waits_while_another_is_building(runs: TwoRuns) -> None:
 
 
 def test_a_strangers_task_is_never_started(runs: TwoRuns) -> None:
-    for untouched in (1, 2, 4, 6, 7):
+    for untouched in (1, 2, 4, 6, 7, 9):
         assert runs.second.actions(untouched) == [], f"issue {untouched} was touched"

@@ -239,3 +239,15 @@ def test_lint_rejects_broken_json(tmp_path: Path) -> None:
     path = tmp_path / "broken.json"
     path.write_text('{"nodes": [')
     assert "not valid JSON" in lint(path)[0]
+
+
+def test_lint_rejects_an_expression_that_reads_around_the_owner_filter(tmp_path: Path) -> None:
+    track = json.loads((REPO / "factory" / "n8n" / "track-prs.json").read_text())
+    linked = node(track, "Link the pull request to its issue")
+    field = linked["parameters"]["assignments"]["assignments"][1]
+    filtered = "$('Only issues written by the owner')"
+    assert filtered in field["value"]
+    field["value"] = field["value"].replace(filtered, "$('Get all issues')")
+    path = tmp_path / "track-prs.json"
+    path.write_text(json.dumps(track))
+    assert "reads 'Get all issues' around the owner filter" in "\n".join(lint(path))

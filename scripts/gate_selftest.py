@@ -179,6 +179,17 @@ def strangers_pull_request(scratch: Path) -> None:
     edit_workflow(scratch, change, TRACK_PRS)
 
 
+def closed_pull_request_always_ends_the_task(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        assignments = node(workflow, "Link the pull request to its issue")["parameters"]
+        ends = next(
+            a for a in assignments["assignments"]["assignments"] if a["name"] == "ends_the_task"
+        )
+        ends["value"] = "={{ $json.state === 'closed' }}"
+
+    edit_workflow(scratch, change, TRACK_PRS)
+
+
 def failing_lab_test(scratch: Path) -> None:
     tests = scratch / "lab" / "tests"
     tests.mkdir(parents=True)
@@ -379,6 +390,12 @@ CASES = [
         strangers_pull_request,
         "3",
         "issue 23 was relabelled",
+    ),
+    Case(
+        "track-prs ends a task that was approved again on its closed pull request (loop)",
+        closed_pull_request_always_ends_the_task,
+        "3",
+        "a closed pull request ended task 32",
     ),
     Case(
         "a lab test fails (static)",

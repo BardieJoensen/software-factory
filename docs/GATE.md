@@ -42,6 +42,8 @@ Not in the gate, run by hand and recorded:
 | `start-task` takes the newest approved task, not the oldest | the sort in `Choose the next task` is reversed | tier 3 |
 | `start-task` starts a second task while one is `Building` | the "nothing is building" condition is removed | tier 3 |
 | `track-prs` acts on a stranger's pull request | the owner filter on pull requests compares a constant | tier 1 and tier 3 |
+| `track-prs` ends a task that was approved again, on its old closed pull request (found by the S03 review) | `ends_the_task` becomes "the pull request is closed" | tier 3 |
+| An expression reads issues straight from the GitHub node, around the owner filter | a Set node's `$('Only issues written by the owner')` becomes `$('Get all issues')` | tier 1 |
 | A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
 | The runner ignores the time limit | the limit is dropped from the agent's wait | tier 2 |
 | The runner accepts a second task while one runs | the busy check is removed | tier 2 |
@@ -63,7 +65,7 @@ Not in the gate, run by hand and recorded:
 - Only the first 100 comments of an issue are read. A crash between `Refining` and the comment is repaired after 60 minutes, not at once.
 - A comment written while the model is working on that same task lands before the new specification and does not start another round. Comment again.
 - The quality of the AI step's output. `scripts/eval-prompt.sh` catches regressions against its criteria; whether a specification is good is the developer's call at `Ready for approval`.
-- A task sent back from `Your QA` whose pull request was opened by hand (basic A, before the runner existed) goes back to `Your QA` within two minutes of reaching `Building`, because `track-prs` cannot tell that run from a hand-started one. The factory's own pull requests carry the marker `<!-- factory:pr -->` and are left alone. Send such a task back by closing the pull request and approving again.
+- A task sent back from `Your QA` whose pull request was opened by hand (basic A, before the runner existed) goes back to `Your QA` within two minutes of reaching `Building`, because `track-prs` cannot tell that run from a hand-started one. The factory's own pull requests carry the marker `<!-- factory:pr -->` and are left alone. To send such a task back, set `Approved` and then close its pull request: a closed pull request ends a task only from `Your QA`.
 - `track-prs` reads every pull request and every issue on each run. That is fine at this project's size (tens), not at hundreds.
 - Before S07 the agent runs on the host as the developer's user. Its environment holds no token, and its tools are limited to editing files and running `uv run pytest` and `uv run ruff`, but a test it writes is code that can read any file the developer can. S07's container is the boundary; until then this is a known risk, stated in the report.
 - Stopping the runner does not stop a running agent; the run is marked stuck at the next start. A failed push is not retried, and the next run's reset loses that commit (the log keeps the agent's output). A branch that has fallen behind `main` is continued without merging `main`.

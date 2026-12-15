@@ -150,3 +150,9 @@ The agent and git inherit only `PATH, HOME, LANG, LC_ALL, TERM, TMPDIR`; the age
 
 ## D045 — 2026-12-15 — S03 and S04 were built in parallel [auto]
 S04 was built by a delegated builder in its own worktree from a written contract while the parent built S03, to win a day before the hand-in. The two met in `scripts/gate_selftest.py` only, merged by hand. The parent read the runner's code before accepting it, which found D042.
+
+## D046 — 2026-12-15 — Review of S03: what was fixed and what was not [auto]
+Fixed: a pull request closed without a merge ended its task from any state, so a task the developer approved again after closing its pull request was set `Done` mid-build; now a close ends a task only from `Your QA`, a merge always does, and an open pull request moves only a `Building` task. The lint now rejects an expression that takes issues or pull requests straight from the GitHub node by name, around the owner filter. Tests added: a stranger's `Building` issue does not block `start-task`; a hand-opened pull request on a task that is not `Building`; the factory's merged pull request; a closed issue with no state label.
+Not acted on:
+- A closed issue of the owner's with any label gets `Done`, replacing labels such as `bug` (D018). Kept: every issue in this repository is a factory task.
+- `start-task` and `track-prs` are separate executions that can overlap. Kept: their writes touch different states, and a task is taken only after a read that shows nothing `Building`.

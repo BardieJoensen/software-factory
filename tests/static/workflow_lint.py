@@ -129,6 +129,30 @@ def _unfiltered_readers(workflow: dict[str, Any]) -> list[str]:
     return found
 
 
+def _reads_around_the_filter(workflow: dict[str, Any]) -> list[str]:
+    """Expressions that take items straight from a node that lists issues or pull requests.
+
+    `$('Get all issues').all()` in a Set node would hand a stranger's issue on, although
+    the reader itself is followed by the owner filter.
+    """
+    readers = [
+        node.get("name", "")
+        for node in workflow["nodes"]
+        if node.get("type") == GITHUB_NODE
+        and node.get("parameters", {}).get("operation") in ("getIssues", "getPullRequests")
+    ]
+    found = []
+    for node in workflow["nodes"]:
+        name = node.get("name", "?")
+        for _, _, value in _walk(node.get("parameters", {})):
+            if not isinstance(value, str):
+                continue
+            for reader in readers:
+                if f"$('{reader}')" in value or f'$("{reader}")' in value:
+                    found.append(f"{name}: reads {reader!r} around the owner filter")
+    return found
+
+
 def _http_problems(node: dict[str, Any]) -> list[str]:
     """An HTTP Request node may only read from this repository, with the factory's credential."""
     name = node.get("name", "?")
@@ -233,6 +257,7 @@ def lint(path: Path) -> list[str]:
 
     for reader in _unfiltered_readers(workflow):
         problems.append(f"{reader}: reads issues but has no filter on the owner's login after it")
+    problems += _reads_around_the_filter(workflow)
 
     # A prompt is a versioned file. The workflow carries a copy, and it must be that file's text.
     problems += embed.problems(path)
