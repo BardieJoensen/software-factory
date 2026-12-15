@@ -98,15 +98,49 @@ def list_issues(owner: str, repo: str) -> Response:
 @app.get("/repos/<owner>/<repo>/pulls")
 def list_pulls(owner: str, repo: str) -> Response:
     state = request.args.get("state", "open")
+    # `head=owner:branch`, as on GitHub.
+    head = request.args.get("head", "").partition(":")[2]
     # Newest first, as on GitHub (sorted by creation, descending).
     found = [
         PULLS[number]
         for number in sorted(PULLS, reverse=True)
-        if state == "all" or PULLS[number]["state"] == state
+        if (state == "all" or PULLS[number]["state"] == state)
+        and (not head or PULLS[number]["head"]["ref"] == head)
     ]
     per_page = min(int(request.args.get("per_page", 30)), 100)
     page = int(request.args.get("page", 1))
     return jsonify(found[(page - 1) * per_page : page * per_page])
+
+
+@app.post("/repos/<owner>/<repo>/pulls")
+def create_pull(owner: str, repo: str) -> Response:
+    body = request.get_json(force=True)
+    for field in ("title", "head", "base"):
+        if not isinstance(body.get(field), str) or not body[field]:
+            return Response('{"message": "Validation Failed"}', 422, mimetype="application/json")
+    if any(p["head"]["ref"] == body["head"] and p["state"] == "open" for p in PULLS.values()):
+        # GitHub refuses a second open pull request for the same branch.
+        return Response(
+            '{"message": "A pull request already exists"}', 422, mimetype="application/json"
+        )
+    # Pull requests and issues share one sequence of numbers on GitHub.
+    number = max([*ISSUES, *PULLS, 0]) + 1
+    PULLS[number] = _pull(
+        {"number": number, "head": body["head"], "author": TOKEN_USER["login"], **body}
+    )
+    issue = body["head"].removeprefix("issue-")
+    LOG.append(
+        {
+            "issue": int(issue) if issue.isdigit() else None,
+            "action": "pull",
+            "pull": number,
+            "head": body["head"],
+            "base": body["base"],
+            "title": body["title"],
+            "body": body.get("body", ""),
+        }
+    )
+    return jsonify(PULLS[number]), 201
 
 
 @app.get("/repos/<owner>/<repo>/issues/<int:number>")
@@ -184,6 +218,29 @@ def seed() -> Response:
             for i, c in enumerate(comments)
         ]
     return jsonify({"issues": len(ISSUES)})
+
+
+@app.post("/_comment")
+def developer_comments() -> Response:
+    """The developer writes a comment, mid-test. Not a factory write, so not in the log."""
+    body = request.get_json(force=True)
+    comments = COMMENTS.setdefault(body["number"], [])
+    comments.append(
+        {
+            "id": body["number"] * 1000 + len(comments) + 1,
+            "body": body["body"],
+            "user": {"login": body["author"]},
+        }
+    )
+    return jsonify({"comments": len(comments)})
+
+
+@app.post("/_labels")
+def developer_labels() -> Response:
+    """The developer sets the labels, mid-test (to approve a task again, for example)."""
+    body = request.get_json(force=True)
+    ISSUES[body["number"]]["labels"] = [_label(name) for name in body["labels"]]
+    return jsonify(ISSUES[body["number"]])
 
 
 @app.get("/_state")

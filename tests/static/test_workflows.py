@@ -251,3 +251,60 @@ def test_lint_rejects_an_expression_that_reads_around_the_owner_filter(tmp_path:
     path = tmp_path / "track-prs.json"
     path.write_text(json.dumps(track))
     assert "reads 'Get all issues' around the owner filter" in "\n".join(lint(path))
+
+
+@pytest.fixture
+def collect() -> dict:
+    return json.loads((REPO / "factory" / "n8n" / "collect-results.json").read_text())
+
+
+def collect_problems(workflow: dict, tmp_path: Path) -> str:
+    path = tmp_path / "collect-results.json"
+    path.write_text(json.dumps(workflow))
+    return "\n".join(lint(path))
+
+
+def test_lint_rejects_the_runners_secret_in_the_json(collect: dict, tmp_path: Path) -> None:
+    parameters = node(collect, "Ask the runner")["parameters"]
+    parameters["sendHeaders"] = True
+    parameters["headerParameters"] = {
+        "parameters": [{"name": "Authorization", "value": "Bearer a-shared-secret"}]
+    }
+    found = collect_problems(collect, tmp_path)
+    assert "a call to the runner has settings beyond its own" in found
+    assert "credential value in the workflow" in found
+
+
+def test_lint_rejects_a_call_to_the_runner_that_is_not_a_task_or_a_result(
+    collect: dict, tmp_path: Path
+) -> None:
+    parameters = node(collect, "Ask the runner")["parameters"]
+    parameters["method"] = "DELETE"
+    assert "may only POST a task or GET a result" in collect_problems(collect, tmp_path)
+
+
+def test_lint_rejects_a_runner_call_without_the_runners_credential(
+    collect: dict, tmp_path: Path
+) -> None:
+    node(collect, "Ask the runner")["credentials"] = {
+        "httpHeaderAuth": {"id": "x", "name": "Someone else"}
+    }
+    assert "not the runner's" in collect_problems(collect, tmp_path)
+
+
+def test_lint_allows_approved_only_after_the_developers_answer(
+    collect: dict, tmp_path: Path
+) -> None:
+    assert collect_problems(collect, tmp_path) == ""
+    node(collect, "Label: Stuck")["parameters"]["editFields"]["labels"] = [{"label": "Approved"}]
+    assert "Label: Stuck: sets `Approved`" in collect_problems(collect, tmp_path)
+
+
+def test_lint_rejects_a_workflow_that_merges(collect: dict, tmp_path: Path) -> None:
+    node(collect, "Open the pull request")["parameters"]["operation"] = "merge"
+    assert "the factory never does pullRequest merge" in collect_problems(collect, tmp_path)
+
+
+def test_lint_rejects_a_pull_request_into_another_branch(collect: dict, tmp_path: Path) -> None:
+    node(collect, "Open the pull request")["parameters"]["base"] = "release"
+    assert "a pull request goes into main" in collect_problems(collect, tmp_path)

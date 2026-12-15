@@ -41,6 +41,10 @@ def git(*args: str, cwd: Path | None = None, git_dir: Path | None = None) -> str
 
 @pytest.fixture
 def remote(tmp_path: Path) -> Path:
+    return make_remote(tmp_path)
+
+
+def make_remote(tmp_path: Path) -> Path:
     """A bare repository with `main` holding one commit: lab/README.md."""
     bare = tmp_path / "remote.git"
     git("init", "--bare", "-b", "main", str(bare))
@@ -76,7 +80,7 @@ class Runner:
         self.secret = SECRET
 
     def start(self, **settings: str) -> None:
-        port = free_port()
+        port = int(settings.get("RUNNER_PORT") or free_port())
         self.url = f"http://127.0.0.1:{port}"
         agent = f"{shlex.quote(sys.executable)} {shlex.quote(str(FAKE_AGENT))}"
         env = {k: v for k, v in os.environ.items() if k not in SECRET_NAMES + RUNNER_NAMES}

@@ -44,6 +44,11 @@ Not in the gate, run by hand and recorded:
 | `track-prs` acts on a stranger's pull request | the owner filter on pull requests compares a constant | tier 1 and tier 3 |
 | `track-prs` ends a task that was approved again, on its old closed pull request (found by the S03 review) | `ends_the_task` becomes "the pull request is closed" | tier 3 |
 | An expression reads issues straight from the GitHub node, around the owner filter | a Set node's `$('Only issues written by the owner')` becomes `$('Get all issues')` | tier 1 |
+| `start-task` labels a task `Building` although the runner did not take it | the "runner took it" filter is bypassed | tier 3 |
+| A stranger's comment approves a task that waits for an answer | the owner check in `Was it answered?` is removed | tier 3 |
+| A stranger's comment reaches the agent | the owner filter on comments is removed in `start-task` and in the runner | tier 3 |
+| The runner's secret is written into a workflow | an `Authorization` header with a value is added to a runner call | tier 1 |
+| A task sent back from QA gets a second pull request | the "has it a pull request?" check always says no | tier 3 (GitHub refuses, so the run fails) |
 | A lab test fails | a failing test is planted in `lab/tests/` | tier 1 |
 | The runner ignores the time limit | the limit is dropped from the agent's wait | tier 2 |
 | The runner accepts a second task while one runs | the busy check is removed | tier 2 |
@@ -72,5 +77,8 @@ Not in the gate, run by hand and recorded:
 - Before S07 the agent runs on the host as the developer's user. Its environment holds no token, its HOME is its own, `--restricted` confines its file tools to the checkout and refuses writes to settings and git files, and its only commands are `uv run pytest` and `uv run ruff`. But a test it writes is code, and code runs with everything the developer's user can do (that user is in the `docker` group, which is root in effect). S07's container is the boundary; until then this is a known risk, stated in the report.
 - Stopping the runner does not stop a running agent; the run is marked stuck at the next start. A failed push is not retried, and the next run's reset loses that commit (the log keeps the agent's output). A branch that has fallen behind `main` is continued without merging `main`.
 - The real agent's output format (`structured_output`, `total_cost_usd`, `num_turns`) is checked by one real run, not by the gate: the fake agent prints what the runner expects.
+- The owner filter on comments in `start-task` is proven only together with the runner's own filter: with one of the two removed, the agent still gets only the owner's comments. Each layer alone is tested where it lives (tier 2 for the runner).
+- When the runner is down or busy, an approved task stays `Approved` and is offered again every two minutes. Nothing tells the developer; the runner's absence shows only as a task that does not start.
+- The live route from the n8n container to the runner (`host.docker.internal` is `172.17.0.1` on this laptop, through ufw) is checked by the first live task, not by the gate, whose n8n shares the host's network.
 - The real agent's behaviour: cost, wrong work that still passes the tests. The runner's checks, the AI review and the developer's QA are the layers for this.
 - The sandbox's network rule is tested from inside the container in S07; a misconfigured host firewall is not.

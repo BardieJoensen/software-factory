@@ -95,8 +95,9 @@ def main() -> int:
     json.loads(flags.json_schema)  # the runner must pass a valid JSON string
 
     prompt = sys.stdin.read()
-    found = re.search(r"^fake-agent-mode:\s*(\S+)", prompt, re.MULTILINE)
-    mode = found.group(1) if found else "done"
+    # The last mode line counts, so a comment from the developer can change the mode.
+    found = re.findall(r"^fake-agent-mode:\s*(\S+)", prompt, re.MULTILINE)
+    mode = found[-1] if found else "done"
 
     if mode in ("done", "slow-done"):
         if mode == "slow-done":

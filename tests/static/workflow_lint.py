@@ -28,6 +28,13 @@ GITHUB_API = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/"
 # Node settings that let items through a filter that failed.
 FILTER_OVERRIDES = {"onError", "continueOnFail", "alwaysOutputData"}
 HTTP_OPTIONS = {"response": {"response": {"fullResponse": True}}}
+# The runner, on the developer's machine as n8n's container sees it (D019, D049).
+RUNNER_URL = "http://host.docker.internal:8377/"
+RUNNER_CREDENTIAL_NAME = "Runner (factory)"
+RUNNER_OPTIONS = {"response": {"response": {"fullResponse": True, "neverError": True}}}
+# What the GitHub node must never do: merging is the developer's, and the factory's
+# token changes issues and pull requests, never files (D012).
+FORBIDDEN_GITHUB = {("pullRequest", "merge"), ("file", None), ("release", None)}
 
 # A closed list. A node type that is not here fails the lint, so a new kind of
 # node (a Code node, another model) cannot be added without also deciding which
@@ -46,9 +53,11 @@ ALLOWED_NODE_TYPES = {
 }
 
 # (workflow file name, node name) pairs that may set `Approved`. Only the
-# developer approves a task, so this stays empty until the one path in the
-# brief where n8n does it: after the developer answered the agent's question.
-MAY_SET_APPROVED: set[tuple[str, str]] = set()
+# developer approves a task. The one path in the brief where n8n does it is
+# after the developer answered the agent's question in a comment.
+MAY_SET_APPROVED: set[tuple[str, str]] = {
+    ("collect-results.json", "Label: Approved (you answered)"),
+}
 
 # A key whose name contains one of these holds a secret: accessToken, api_key,
 # x-api-key, clientSecret, X-Runner-Secret, Authorization.
@@ -153,10 +162,51 @@ def _reads_around_the_filter(workflow: dict[str, Any]) -> list[str]:
     return found
 
 
-def _http_problems(node: dict[str, Any]) -> list[str]:
-    """An HTTP Request node may only read from this repository, with the factory's credential."""
+def _runner_problems(node: dict[str, Any]) -> list[str]:
+    """A call to the runner: POST /tasks or GET /results/<issue>, with the runner's credential.
+
+    The shared secret is in the credential (a header n8n adds); the JSON names it only.
+    """
     name = node.get("name", "?")
     parameters = node.get("parameters", {})
+    url = str(parameters.get("url", "")).removeprefix("=")
+    method = parameters.get("method")
+    problems = []
+    body = {"sendBody", "specifyBody", "jsonBody"}
+    allowed = {"method", "url", "authentication", "genericAuthType", "options"}
+    if method == "POST":
+        allowed |= body
+        if url != RUNNER_URL + "tasks":
+            problems.append(f"{name}: may only POST to {RUNNER_URL}tasks")
+        if parameters.get("specifyBody") != "json" or parameters.get("sendBody") is not True:
+            problems.append(f"{name}: a task goes to the runner as a JSON body")
+    elif method == "GET":
+        if not url.startswith(RUNNER_URL + "results/"):
+            problems.append(f"{name}: may only GET {RUNNER_URL}results/")
+    else:
+        problems.append(f"{name}: may only POST a task or GET a result from the runner")
+    extra = sorted(set(parameters) - allowed)
+    if extra or parameters.get("options") != RUNNER_OPTIONS or ".." in url:
+        problems.append(f"{name}: a call to the runner has settings beyond its own: {extra}")
+    if (parameters.get("authentication"), parameters.get("genericAuthType")) != (
+        "genericCredentialType",
+        "httpHeaderAuth",
+    ):
+        problems.append(f"{name}: a call to the runner must use the runner's header credential")
+    credential = node.get("credentials", {}).get("httpHeaderAuth", {}).get("name")
+    if credential != RUNNER_CREDENTIAL_NAME or set(node.get("credentials", {})) != {
+        "httpHeaderAuth"
+    }:
+        problems.append(f"{name}: uses credential {credential!r}, not the runner's")
+    return problems
+
+
+def _http_problems(node: dict[str, Any]) -> list[str]:
+    """An HTTP Request node may read from this repository, or call the runner. Nothing else."""
+    name = node.get("name", "?")
+    parameters = node.get("parameters", {})
+    if str(parameters.get("url", "")).removeprefix("=").startswith(RUNNER_URL):
+        return _runner_problems(node)
     problems = []
     # A closed list of settings: a proxy, a header or a body is another way out or in.
     extra = sorted(
@@ -289,6 +339,14 @@ def lint(path: Path) -> list[str]:
             continue
 
         parameters = node.get("parameters", {})
+        resource, operation = parameters.get("resource"), parameters.get("operation")
+        if (resource, operation) in FORBIDDEN_GITHUB or (resource, None) in FORBIDDEN_GITHUB:
+            problems.append(f"{name}: the factory never does {resource} {operation}")
+        if (resource, operation) == ("pullRequest", "create"):
+            if parameters.get("base") != "main":
+                problems.append(f"{name}: a pull request goes into main")
+            if not str(parameters.get("head", "")).startswith("=issue-{{"):
+                problems.append(f"{name}: a pull request comes from a branch issue-N")
         target = (_rl_value(parameters.get("owner")), _rl_value(parameters.get("repository")))
         if target != (OWNER, REPOSITORY):
             problems.append(f"{name}: works on {target}, not {OWNER}/{REPOSITORY}")

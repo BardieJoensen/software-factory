@@ -23,6 +23,7 @@ REPO = Path(__file__).resolve().parents[1]
 REFINE = Path("factory/n8n/refine.json")
 START_TASK = Path("factory/n8n/start-task.json")
 TRACK_PRS = Path("factory/n8n/track-prs.json")
+COLLECT = Path("factory/n8n/collect-results.json")
 
 
 def edit_workflow(
@@ -188,6 +189,63 @@ def closed_pull_request_always_ends_the_task(scratch: Path) -> None:
         ends["value"] = "={{ $json.state === 'closed' }}"
 
     edit_workflow(scratch, change, TRACK_PRS)
+
+
+def building_before_the_runner_took_it(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        workflow["connections"]["Hand the task to the runner"]["main"][0] = [
+            {"node": "Label: Building", "type": "main", "index": 0}
+        ]
+
+    edit_workflow(scratch, change, START_TASK)
+
+
+def strangers_answer_approves(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        fields = node(workflow, "Was it answered?")["parameters"]["assignments"]["assignments"]
+        answered = next(f for f in fields if f["name"] == "answered")
+        owner = ".some(c => c.user?.login === 'BardieJoensen')"
+        assert owner in answered["value"], "the self-test no longer matches collect-results"
+        answered["value"] = answered["value"].replace(owner, ".some(c => true)")
+
+    edit_workflow(scratch, change, COLLECT)
+
+
+def strangers_comment_reaches_the_runner(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        fields = node(workflow, "Task for the runner")["parameters"]["assignments"]["assignments"]
+        comments = next(f for f in fields if f["name"] == "comments")
+        owner = ".filter(c => c.user?.login === 'BardieJoensen')"
+        assert owner in comments["value"], "the self-test no longer matches start-task"
+        comments["value"] = comments["value"].replace(owner, "")
+
+    edit_workflow(scratch, change, START_TASK)
+    # The runner drops a stranger's comment too (defence in depth), so both go.
+    edit_source(
+        scratch,
+        "factory/runner/app.py",
+        'comments = [c for c in body.get("comments", []) if c["author"] == config.owner]',
+        'comments = body.get("comments", [])',
+    )
+
+
+def runner_secret_in_the_workflow(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        parameters = node(workflow, "Ask the runner")["parameters"]
+        parameters["sendHeaders"] = True
+        parameters["headerParameters"] = {
+            "parameters": [{"name": "Authorization", "value": "Bearer the-shared-secret"}]
+        }
+
+    edit_workflow(scratch, change, COLLECT)
+
+
+def second_pull_request(scratch: Path) -> None:
+    def change(workflow: dict) -> None:
+        condition = node(workflow, "Has it a pull request?")["parameters"]["conditions"]
+        condition["conditions"][0]["leftValue"] = "={{ false }}"
+
+    edit_workflow(scratch, change, COLLECT)
 
 
 def failing_lab_test(scratch: Path) -> None:
@@ -415,6 +473,36 @@ CASES = [
         closed_pull_request_always_ends_the_task,
         "3",
         "a closed pull request ended task 32",
+    ),
+    Case(
+        "start-task labels Building although the runner did not take the task (loop)",
+        building_before_the_runner_took_it,
+        "3",
+        "a task was started while the runner was down",
+    ),
+    Case(
+        "a stranger's comment approves a waiting task (loop)",
+        strangers_answer_approves,
+        "3",
+        "issue 54 was relabelled",
+    ),
+    Case(
+        "a stranger's comment reaches the runner, n8n and the runner both unfiltered (loop)",
+        strangers_comment_reaches_the_runner,
+        "3",
+        "a stranger's comment reached the agent",
+    ),
+    Case(
+        "the runner's secret is written into a workflow (static)",
+        runner_secret_in_the_workflow,
+        "1",
+        "credential value in the workflow",
+    ),
+    Case(
+        "a task sent back from QA gets a second pull request (loop)",
+        second_pull_request,
+        "3",
+        "n8n execute factory-collect-results failed",
     ),
     Case(
         "a lab test fails (static)",

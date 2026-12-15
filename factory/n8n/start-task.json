@@ -188,18 +188,202 @@
     },
     {
       "id": "a3000000-0000-4000-8000-000000000007",
+      "name": "The task to start",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1300,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d3000000-0000-4000-8000-000000000003",
+              "name": "number",
+              "type": "number",
+              "value": "={{ $json.approved[0] }}"
+            },
+            {
+              "id": "d3000000-0000-4000-8000-000000000004",
+              "name": "title",
+              "type": "string",
+              "value": "={{ $('Only issues written by the owner').all().map(i => i.json).find(i => i.number === $json.approved[0]).title }}"
+            },
+            {
+              "id": "d3000000-0000-4000-8000-000000000005",
+              "name": "author",
+              "type": "string",
+              "value": "={{ $('Only issues written by the owner').all().map(i => i.json).find(i => i.number === $json.approved[0]).user?.login ?? '' }}"
+            },
+            {
+              "id": "d3000000-0000-4000-8000-000000000006",
+              "name": "body",
+              "type": "string",
+              "value": "={{ $('Only issues written by the owner').all().map(i => i.json).find(i => i.number === $json.approved[0]).body ?? '' }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a3000000-0000-4000-8000-000000000008",
+      "name": "Get the comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/BardieJoensen/software-factory/issues/{{ $json.number }}/comments?per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a3000000-0000-4000-8000-000000000009",
+      "name": "Task for the runner",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1820,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d3000000-0000-4000-8000-000000000007",
+              "name": "issue",
+              "type": "number",
+              "value": "={{ $('The task to start').item.json.number }}"
+            },
+            {
+              "id": "d3000000-0000-4000-8000-000000000008",
+              "name": "title",
+              "type": "string",
+              "value": "={{ $('The task to start').item.json.title }}"
+            },
+            {
+              "id": "d3000000-0000-4000-8000-000000000009",
+              "name": "author",
+              "type": "string",
+              "value": "={{ $('The task to start').item.json.author }}"
+            },
+            {
+              "id": "d3000000-0000-4000-8000-000000000010",
+              "name": "spec",
+              "type": "string",
+              "value": "={{ $json.body.filter(c => c.user?.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:refine -->')).map(c => c.body).pop() || $('The task to start').item.json.body || $('The task to start').item.json.title }}"
+            },
+            {
+              "id": "d3000000-0000-4000-8000-000000000011",
+              "name": "comments",
+              "type": "array",
+              "value": "={{ $json.body.slice($json.body.map(c => c.user?.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:refine -->')).lastIndexOf(true) + 1).filter(c => c.user?.login === 'BardieJoensen').map(c => ({ author: c.user.login, body: c.body })) }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a3000000-0000-4000-8000-000000000010",
+      "name": "Hand the task to the runner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8377/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ issue: $json.issue, title: $json.title, author: $json.author, spec: $json.spec, comments: $json.comments }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "factoryRunner001",
+          "name": "Runner (factory)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a3000000-0000-4000-8000-000000000011",
+      "name": "The runner took it",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        2340,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c3000000-0000-4000-8000-000000000005",
+              "leftValue": "={{ $json.statusCode ?? 0 }}",
+              "rightValue": 202,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a3000000-0000-4000-8000-000000000012",
       "name": "Label: Building",
       "type": "n8n-nodes-base.github",
       "typeVersion": 1.1,
       "position": [
-        1300,
+        2600,
         100
       ],
       "parameters": {
         "authentication": "accessToken",
         "resource": "issue",
         "operation": "edit",
-        "issueNumber": "={{ $json.approved[0] }}",
+        "issueNumber": "={{ $('Task for the runner').item.json.issue }}",
         "editFields": {
           "labels": [
             {
@@ -283,6 +467,61 @@
       ]
     },
     "Nothing is building and a task is approved": {
+      "main": [
+        [
+          {
+            "node": "The task to start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The task to start": {
+      "main": [
+        [
+          {
+            "node": "Get the comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the comments": {
+      "main": [
+        [
+          {
+            "node": "Task for the runner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Task for the runner": {
+      "main": [
+        [
+          {
+            "node": "Hand the task to the runner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hand the task to the runner": {
+      "main": [
+        [
+          {
+            "node": "The runner took it",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The runner took it": {
       "main": [
         [
           {

@@ -31,6 +31,9 @@ OLLAMA_CREDENTIALS = [
 # The one string the gate changes in its copy of a workflow: an HTTP Request node
 # names GitHub's address itself, where the GitHub node takes it from the credential.
 GITHUB_API = "https://api.github.com"
+# The runner's address in a workflow. The gate's copy names the test runner's port instead.
+RUNNER_URL = "http://host.docker.internal:8377"
+RUNNER_CREDENTIAL = {"id": "factoryRunner001", "name": "Runner (factory)"}
 PRIMARY_MODEL = "gemma4:26b"
 FALLBACK_MODEL = "llama3.1:8b"
 
@@ -72,6 +75,10 @@ class Writes:
         """Every kind of write the factory made to the issue, in order."""
         return [e["action"] for e in self.log if e["issue"] == number]
 
+    def pulls(self, number: int) -> list[dict[str, Any]]:
+        """Every pull request the factory opened for the issue's branch."""
+        return [e for e in self.log if e["issue"] == number and e["action"] == "pull"]
+
     def states(self, number: int) -> list[str]:
         """Every open or closed state the factory set on the issue, in order."""
         return [e["state"] for e in self.log if e["issue"] == number and e["action"] == "state"]
@@ -100,6 +107,14 @@ class FakeGitHub:
 
     def writes(self) -> Writes:
         return Writes(self.state()["log"])
+
+    def developer_comments(self, number: int, body: str) -> None:
+        payload = {"number": number, "body": body, "author": OWNER}
+        httpx.post(f"{self.url}/_comment", json=payload, timeout=5).raise_for_status()
+
+    def developer_labels(self, number: int, *labels: str) -> None:
+        payload = {"number": number, "labels": list(labels)}
+        httpx.post(f"{self.url}/_labels", json=payload, timeout=5).raise_for_status()
 
     def label_history(self, number: int) -> list[list[str]]:
         return self.writes().label_history(number)
@@ -201,8 +216,32 @@ class N8n:
 
 
 @pytest.fixture(scope="session")
+def runner_port() -> int:
+    return free_port()
+
+
+@pytest.fixture(scope="session")
+def runner(runner_port: int, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    """The real runner with the fake agent, pushing to a local bare repository."""
+    # Imported here: tests.runner.conftest imports this module.
+    from tests.runner.conftest import Runner, make_remote
+
+    base = tmp_path_factory.mktemp("loop-runner")
+    instance = Runner(base, make_remote(base), {})
+    instance.start(RUNNER_PORT=str(runner_port))
+    try:
+        yield instance
+    finally:
+        instance.stop()
+
+
+@pytest.fixture(scope="session")
 def n8n(
-    github: FakeGitHub, ollama: FakeOllama, tmp_path_factory: pytest.TempPathFactory
+    github: FakeGitHub,
+    ollama: FakeOllama,
+    runner: Any,
+    runner_port: int,
+    tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[N8n]:
     workflows = sorted(WORKFLOWS.glob("*.json"))
     assert workflows, f"no workflow JSON in {WORKFLOWS}"
@@ -219,13 +258,22 @@ def n8n(
         {**credential, "type": "ollamaApi", "data": {"baseUrl": ollama.url}}
         for credential in OLLAMA_CREDENTIALS
     ]
+    credentials.append(
+        {
+            **RUNNER_CREDENTIAL,
+            "type": "httpHeaderAuth",
+            "data": {"name": "Authorization", "value": f"Bearer {runner.secret}"},
+        }
+    )
     (fixtures / "credentials.json").write_text(json.dumps(credentials))
     # The gate runs the repository's workflow files with one change: GitHub's
     # address becomes the fake's. The lint allows no other address in a workflow.
     copies = fixtures / "workflows"
     copies.mkdir()
     for workflow in workflows:
-        (copies / workflow.name).write_text(workflow.read_text().replace(GITHUB_API, github.url))
+        text = workflow.read_text().replace(GITHUB_API, github.url)
+        text = text.replace(RUNNER_URL, f"http://127.0.0.1:{runner_port}")
+        (copies / workflow.name).write_text(text)
     # The container's user is not the user running the tests (in CI the ids differ).
     for path in (fixtures, copies):
         path.chmod(0o755)

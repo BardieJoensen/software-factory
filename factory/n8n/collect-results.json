@@ -1,0 +1,1066 @@
+{
+  "id": "factory-collect-results",
+  "name": "Factory: collect results",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a5000000-0000-4000-8000-000000000001",
+      "name": "Every 2 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000002",
+      "name": "Run by hand",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000003",
+      "name": "Get open issues",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "repository",
+        "operation": "getIssues",
+        "returnAll": true,
+        "getRepositoryIssuesFilters": {
+          "state": "open"
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000004",
+      "name": "Only issues written by the owner",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.user?.login ?? '' }}",
+              "rightValue": "BardieJoensen",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "c5000000-0000-4000-8000-000000000002",
+              "leftValue": "={{ $json.pull_request }}",
+              "rightValue": "",
+              "operator": {
+                "type": "object",
+                "operation": "notExists",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000005",
+      "name": "The task that is building",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d5000000-0000-4000-8000-000000000001",
+              "name": "number",
+              "type": "number",
+              "value": "={{ $('Only issues written by the owner').all().map(i => i.json).filter(i => i.labels.some(l => l.name === 'Building')).sort((a, b) => a.number - b.number)[0]?.number ?? 0 }}"
+            },
+            {
+              "id": "d5000000-0000-4000-8000-000000000002",
+              "name": "title",
+              "type": "string",
+              "value": "={{ $('Only issues written by the owner').all().map(i => i.json).filter(i => i.labels.some(l => l.name === 'Building')).sort((a, b) => a.number - b.number)[0]?.title ?? '' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000006",
+      "name": "A task is building",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000003",
+              "leftValue": "={{ $json.number }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000007",
+      "name": "Ask the runner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1300,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://host.docker.internal:8377/results/{{ $json.number }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "factoryRunner001",
+          "name": "Runner (factory)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000008",
+      "name": "The run",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1560,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d5000000-0000-4000-8000-000000000003",
+              "name": "issue",
+              "type": "number",
+              "value": "={{ $('The task that is building').item.json.number }}"
+            },
+            {
+              "id": "d5000000-0000-4000-8000-000000000004",
+              "name": "title",
+              "type": "string",
+              "value": "={{ $('The task that is building').item.json.title }}"
+            },
+            {
+              "id": "d5000000-0000-4000-8000-000000000005",
+              "name": "status",
+              "type": "string",
+              "value": "={{ ($json.statusCode ?? 0) === 200 ? ($json.body?.status ?? '') : '' }}"
+            },
+            {
+              "id": "d5000000-0000-4000-8000-000000000006",
+              "name": "summary",
+              "type": "string",
+              "value": "={{ $json.body?.summary ?? '' }}"
+            },
+            {
+              "id": "d5000000-0000-4000-8000-000000000007",
+              "name": "comment",
+              "type": "string",
+              "value": "={{ $json.body?.status === 'done' ? '<!-- factory:done -->\\n**The agent is done.** ' + ($json.body.summary ?? '') + '\\n\\nThe pull request is ready for your review. Cost: $' + Number($json.body.cost_usd ?? 0).toFixed(2) + ', ' + ($json.body.turns ?? 0) + ' turns.' : $json.body?.status === 'question' ? '<!-- factory:question -->\\n**The agent has a question:**\\n\\n' + String($json.body.question ?? '').split('\\n').map(l => '> ' + l).join('\\n') + '\\n\\nAnswer in a comment. The factory then approves the task again, and the agent continues with your answer.' : '<!-- factory:stuck -->\\n**The agent is stuck:** ' + ($json.body?.reason ?? '') + '\\n\\nTo try again, add a comment if it helps and set `Approved`. To drop the task, close the issue.' }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000009",
+      "name": "The run has ended",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000004",
+              "leftValue": "={{ ['done', 'question', 'stuck'].includes($json.status) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000010",
+      "name": "Done?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000005",
+              "leftValue": "={{ $json.status === 'done' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000011",
+      "name": "Find its pull request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2340,
+        -100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/BardieJoensen/software-factory/pulls?state=open&head=BardieJoensen:issue-{{ $json.issue }}&per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000012",
+      "name": "Has it a pull request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2600,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000006",
+              "leftValue": "={{ $json.body.some(p => p.user?.login === 'BardieJoensen') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000013",
+      "name": "Open the pull request",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        2860,
+        -200
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "pullRequest",
+        "operation": "create",
+        "base": "main",
+        "head": "=issue-{{ $('The run').item.json.issue }}",
+        "title": "=issue-{{ $('The run').item.json.issue }}: {{ $('The run').item.json.title }}",
+        "body": "={{ '<!-- factory:pr -->\\nCloses #' + $('The run').item.json.issue + '\\n\\n**What the agent did:** ' + $('The run').item.json.summary + '\\n\\nBuilt by the factory on branch `issue-' + $('The run').item.json.issue + '`.' }}",
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000014",
+      "name": "Comment on the issue",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "createComment",
+        "issueNumber": "={{ $('The run').item.json.issue }}",
+        "body": "={{ $('The run').item.json.comment }}",
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000015",
+      "name": "Was it done?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3380,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000007",
+              "leftValue": "={{ $('The run').item.json.status === 'done' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000016",
+      "name": "Label: Your QA",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        3640,
+        -100
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $('The run').item.json.issue }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Your QA"
+            }
+          ]
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000017",
+      "name": "Was it a question?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3640,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000008",
+              "leftValue": "={{ $('The run').item.json.status === 'question' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000018",
+      "name": "Label: Waiting for you",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        3900,
+        0
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $('The run').item.json.issue }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Waiting for you"
+            }
+          ]
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000019",
+      "name": "Label: Stuck",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        3900,
+        200
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $('The run').item.json.issue }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Stuck"
+            }
+          ]
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000020",
+      "name": "Waiting for an answer",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000009",
+              "leftValue": "={{ $json.labels.map(l => l.name) }}",
+              "rightValue": "Waiting for you",
+              "operator": {
+                "type": "array",
+                "operation": "contains",
+                "rightType": "any"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000021",
+      "name": "Get the comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        400
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/BardieJoensen/software-factory/issues/{{ $json.number }}/comments?per_page=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000022",
+      "name": "Was it answered?",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1300,
+        400
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d5000000-0000-4000-8000-000000000008",
+              "name": "number",
+              "type": "number",
+              "value": "={{ $('Waiting for an answer').item.json.number }}"
+            },
+            {
+              "id": "d5000000-0000-4000-8000-000000000009",
+              "name": "answered",
+              "type": "boolean",
+              "value": "={{ $json.body.slice($json.body.map(c => c.user?.login === 'BardieJoensen' && c.body.startsWith('<!-- factory:')).lastIndexOf(true) + 1).some(c => c.user?.login === 'BardieJoensen') }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000023",
+      "name": "Answered by the owner",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c5000000-0000-4000-8000-000000000010",
+              "leftValue": "={{ $json.answered }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5000000-0000-4000-8000-000000000024",
+      "name": "Label: Approved (you answered)",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        400
+      ],
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "edit",
+        "issueNumber": "={{ $json.number }}",
+        "editFields": {
+          "labels": [
+            {
+              "label": "Approved"
+            }
+          ]
+        },
+        "owner": {
+          "__rl": true,
+          "mode": "name",
+          "value": "BardieJoensen"
+        },
+        "repository": {
+          "__rl": true,
+          "mode": "name",
+          "value": "software-factory"
+        }
+      },
+      "credentials": {
+        "githubApi": {
+          "id": "factoryGithub001",
+          "name": "GitHub (factory)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 minutes": {
+      "main": [
+        [
+          {
+            "node": "Get open issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run by hand": {
+      "main": [
+        [
+          {
+            "node": "Get open issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get open issues": {
+      "main": [
+        [
+          {
+            "node": "Only issues written by the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only issues written by the owner": {
+      "main": [
+        [
+          {
+            "node": "The task that is building",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Waiting for an answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The task that is building": {
+      "main": [
+        [
+          {
+            "node": "A task is building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A task is building": {
+      "main": [
+        [
+          {
+            "node": "Ask the runner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the runner": {
+      "main": [
+        [
+          {
+            "node": "The run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The run": {
+      "main": [
+        [
+          {
+            "node": "The run has ended",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "The run has ended": {
+      "main": [
+        [
+          {
+            "node": "Done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Done?": {
+      "main": [
+        [
+          {
+            "node": "Find its pull request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Comment on the issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find its pull request": {
+      "main": [
+        [
+          {
+            "node": "Has it a pull request?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has it a pull request?": {
+      "main": [
+        [
+          {
+            "node": "Comment on the issue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Open the pull request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open the pull request": {
+      "main": [
+        [
+          {
+            "node": "Comment on the issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comment on the issue": {
+      "main": [
+        [
+          {
+            "node": "Was it done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Was it done?": {
+      "main": [
+        [
+          {
+            "node": "Label: Your QA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Was it a question?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Was it a question?": {
+      "main": [
+        [
+          {
+            "node": "Label: Waiting for you",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label: Stuck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Waiting for an answer": {
+      "main": [
+        [
+          {
+            "node": "Get the comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the comments": {
+      "main": [
+        [
+          {
+            "node": "Was it answered?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Was it answered?": {
+      "main": [
+        [
+          {
+            "node": "Answered by the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answered by the owner": {
+      "main": [
+        [
+          {
+            "node": "Label: Approved (you answered)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "executionTimeout": 300
+  },
+  "pinData": {}
+}
