@@ -178,3 +178,12 @@ def test_flags_name_what_changed() -> None:
         "changes .github/CODEOWNERS",
     ], "the flags do not name what was changed"
     assert flags_for([("A", "lab/test_new.py"), ("M", "lab/app.py")]) == []
+
+
+def test_a_change_to_what_the_checks_run_is_flagged() -> None:
+    changes = [("M", "scripts/gate.sh"), ("M", "pyproject.toml"), ("M", "uv.lock")]
+    assert flags_for(changes) == [
+        "changes scripts/gate.sh, which the runner's checks depend on",
+        "changes pyproject.toml, which the runner's checks depend on",
+        "changes uv.lock, which the runner's checks depend on",
+    ], "a change to the gate or the dependencies was not flagged"

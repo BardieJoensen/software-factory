@@ -98,16 +98,25 @@ def is_test_file(path: str) -> bool:
     return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
 
 
+# What decides what the checks run and install. The runner runs the branch's own gate,
+# so an agent that rewrote it (to `exit 0`, say) would pass. Flagged, not refused: a
+# task on the factory itself may change the gate for good reasons.
+CHECK_CONFIG = ("pyproject.toml", "uv.lock")
+
+
 def flags_for(changes: Iterable[tuple[str, str]]) -> list[str]:
     """What a person should look at. `changes` are (status, path) pairs: A, M, D or T.
 
     A new test file (A) is fine. A test that already existed on main (M, D, T) is not
-    for the agent to change, and neither is anything under .github/.
+    for the agent to change, and neither is anything under .github/, the scripts the
+    checks run, or the project's dependencies.
     """
     flags = []
     for status, path in changes:
         if path.startswith(".github/"):
             flags.append(f"changes {path}")
+        elif path.startswith("scripts/") or path in CHECK_CONFIG:
+            flags.append(f"changes {path}, which the runner's checks depend on")
         elif is_test_file(path) and status != "A":
             flags.append(f"changes the existing test {path}")
     return flags
