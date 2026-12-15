@@ -260,6 +260,10 @@ def test_the_agent_gets_no_secrets(start_runner: StartRunner, remote: Path) -> N
         "the agent does not get the runner's own CLAUDE_CONFIG_DIR"
     )
     assert seen["CLAUDE_CODE_OAUTH_TOKEN"] == "value-of-oauth-token", "the agent gets no token"
+    allowed = {"PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR"}
+    allowed |= {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"}
+    assert set(seen) <= allowed, f"the agent's environment holds {sorted(set(seen) - allowed)}"
+    assert seen["HOME"] == str(runner.home / "agent-home"), "the agent sees the developer's HOME"
     for name, value in secrets.items():
         assert name not in dumped, f"the agent's environment holds the name {name}"
         assert value not in dumped, f"the agent's environment holds the value of {name}"
@@ -330,3 +334,58 @@ def test_what_the_agent_leaves_running_is_stopped(start_runner: StartRunner) -> 
     while not gone(child) and time.monotonic() < deadline:
         time.sleep(0.1)
     assert gone(child), "a process the agent left behind is still running after the run"
+
+
+def test_the_agent_cannot_redirect_the_runners_git(start_runner: StartRunner, remote: Path) -> None:
+    runner = start_runner()
+
+    run = runner.run_task(11, "tamper-git")
+
+    assert run["status"] == "done", f"the agent's change to .git broke the run: {run}"
+    assert run["commit"] == git("rev-parse", "issue-11", git_dir=remote), (
+        "the run's commit is not on the real remote: the agent redirected the push"
+    )
+
+
+def test_a_secret_in_the_agents_answer_is_masked(start_runner: StartRunner) -> None:
+    token = "value-of-oauth-token"
+    runner = start_runner(CLAUDE_CODE_OAUTH_TOKEN=token)
+
+    run = runner.run_task(12, "leak")
+
+    assert run["status"] == "question", f"the leak run did not end with a question: {run}"
+    shown = json.dumps(run)
+    assert token not in shown, "the agent's answer carried its token into the results"
+
+
+def test_done_without_a_change_on_a_continued_branch_is_stuck(start_runner: StartRunner) -> None:
+    runner = start_runner()
+    assert runner.run_task(13, "question")["status"] == "question"
+
+    run = runner.run_task(13, "no-change")
+
+    assert run["status"] == "stuck", f"a continued branch with no new change was done: {run}"
+    assert "changed nothing" in run["reason"]
+
+
+def test_a_restarted_runner_stops_the_agent_its_predecessor_left(
+    start_runner: StartRunner,
+) -> None:
+    runner = start_runner()
+    sent = runner.post(14, "orphan")
+    assert sent.status_code == 202
+    pid_file = runner.home / "work/lab/hang.pid"
+    deadline = time.monotonic() + 10
+    while not pid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    agent = int(pid_file.read_text().split()[0])
+    runner.kill()
+    assert not gone(agent), "the fake agent died with the runner; the test proves nothing"
+
+    runner.start()
+
+    deadline = time.monotonic() + 5
+    while not gone(agent) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert gone(agent), "the agent left by a dead runner still runs after the restart"
+    assert runner.get("/results/14").json()["status"] == "stuck"

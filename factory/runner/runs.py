@@ -1,9 +1,13 @@
 """One task at a time: start a run in a background thread and keep its record."""
 
+import contextlib
+import os
+import signal
 import sys
 import threading
 import time
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from factory.runner.agent import AgentResult, run_agent, stuck
 from factory.runner.config import Config
@@ -24,6 +28,23 @@ class Task:
         return f"issue-{self.issue}"
 
 
+def stop_leftover_agent(pid: int | None, config: Config) -> None:
+    """Kill the process group of an agent a dead runner left behind.
+
+    Only if that process still is our agent: its environment names our CLAUDE_CONFIG_DIR.
+    A process id can be reused, and a stranger's process must never be killed.
+    """
+    if not pid:
+        return
+    try:
+        environ = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except OSError:
+        return
+    if f"CLAUDE_CONFIG_DIR={config.claude_config}".encode() in environ:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(pid, signal.SIGKILL)
+
+
 class Busy(Exception):
     def __init__(self, issue: int) -> None:
         self.issue = issue
@@ -35,8 +56,11 @@ class Runs:
         for directory in (config.work.parent, config.logs):
             directory.mkdir(parents=True, exist_ok=True)
         config.claude_config.mkdir(mode=0o700, exist_ok=True)
+        config.agent_home.mkdir(mode=0o700, exist_ok=True)
         self.store = Store(config.database)
         self.repo = Repo(config)
+        for pid in self.store.running_agent_pids():
+            stop_leftover_agent(pid, config)
         self.store.interrupt_running()
         self.lock = threading.Lock()
 
@@ -53,6 +77,26 @@ class Runs:
             self.store.finish_run(run_id, "stuck", reason=f"the run could not start: {problem}")
             raise
         return run_id
+
+    def masked(self, result: AgentResult) -> AgentResult:
+        """The agent's own words with every secret the runner knows replaced by ***.
+
+        The summary, question and reason end up in a public issue comment.
+        """
+        secrets = [self.config.secret, self.config.github_token, self.config.oauth_token]
+
+        def mask(text: str | None) -> str | None:
+            for secret in secrets:
+                if text and secret:
+                    text = text.replace(secret, "***")
+            return text
+
+        return replace(
+            result,
+            summary=mask(result.summary) or "",
+            question=mask(result.question),
+            reason=mask(result.reason),
+        )
 
     def execute(self, run_id: int, task: Task) -> None:
         try:
@@ -81,14 +125,20 @@ class Runs:
 
     def work(self, run_id: int, task: Task) -> tuple[AgentResult, str | None]:
         self.repo.prepare(task.branch)
+        before = self.repo.head()
         prompt = render_prompt(task.issue, task.title, task.spec, task.comments)
-        result = run_agent(self.config, run_id, prompt)
+        result = run_agent(
+            self.config, run_id, prompt, lambda pid: self.store.set_agent_pid(run_id, pid)
+        )
+        result = self.masked(result)
         # Commit and push for every verdict: work in progress from a question survives.
         try:
             commit, beyond_main = self.repo.finish(task.branch, task.title)
         except GitError as problem:
             return replace(result, verdict="stuck", reason=f"after the agent: {problem}"), None
-        if result.verdict == "done" and beyond_main == 0:
+        # A branch continued from an earlier run is ahead of main already: what counts
+        # is whether this run added a commit.
+        if result.verdict == "done" and (beyond_main == 0 or self.repo.head() == before):
             return replace(
                 result, verdict="stuck", reason="the agent said done but changed nothing"
             ), commit

@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from factory.runner.agent import read_result
+from factory.runner.agent import command, read_result
+from factory.runner.config import Config
 
 
 def output(**fields) -> str:
@@ -58,3 +59,16 @@ def test_cost_and_turns_are_kept_even_when_the_run_failed() -> None:
 def test_a_stuck_verdict_without_a_reason_still_has_one() -> None:
     result = read_result(output(structured_output={"verdict": "stuck", "summary": "gave up"}), 0)
     assert (result.verdict, result.reason) == ("stuck", "gave up")
+
+
+def test_the_agent_is_restricted_to_its_checkout() -> None:
+    config = Config.from_env(
+        {"FACTORY_OWNER": "o", "RUNNER_SECRET": "s", "RUNNER_REMOTE": "r", "RUNNER_HOME": "/h"}
+    )
+    argv = command(config)
+    # Confines the file tools to the checkout, ignores settings files the agent could
+    # write there, and refuses edits to git and settings files without a person.
+    assert "--restricted" in argv, "the agent is not started with --restricted"
+    assert argv[argv.index("--tools") + 1] == "Read,Edit,Write,Glob,Grep,Bash"
+    assert "Bash(uv run pytest:*)" in argv[argv.index("--allowedTools") + 1]
+    assert argv[argv.index("--permission-mode") + 1] == "acceptEdits"

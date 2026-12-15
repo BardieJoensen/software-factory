@@ -48,6 +48,16 @@ class Config:
         return self.home / "work"
 
     @property
+    def git_dir(self) -> Path:
+        """The clone's git directory, kept outside the agent's checkout."""
+        return self.home / "git"
+
+    @property
+    def agent_home(self) -> Path:
+        """The agent's HOME: not the developer's, so ~/.config and ~/.ssh are not at hand."""
+        return self.home / "agent-home"
+
+    @property
     def logs(self) -> Path:
         return self.home / "logs"
 

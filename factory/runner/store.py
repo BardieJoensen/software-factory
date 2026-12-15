@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS runs (
     ended_at TEXT,
     cost_usd REAL,
     turns INTEGER,
-    commit_sha TEXT
+    commit_sha TEXT,
+    agent_pid INTEGER
 )
 """
 
@@ -32,14 +33,18 @@ def now() -> str:
 def as_run(row: sqlite3.Row) -> dict[str, Any]:
     run = dict(row)
     run["commit"] = run.pop("commit_sha")  # COMMIT is an SQL word, so the column has another name
+    run.pop("agent_pid", None)  # the runner's own business
     return run
 
 
 class Store:
     def __init__(self, path: Path) -> None:
         self.path = path
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute(SCHEMA)
+            columns = [row["name"] for row in db.execute("PRAGMA table_info(runs)")]
+            if "agent_pid" not in columns:  # a database from before the column existed
+                db.execute("ALTER TABLE runs ADD COLUMN agent_pid INTEGER")
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the HTTP threads and the worker thread never share one.
@@ -74,6 +79,16 @@ class Store:
         values = (status, summary, question, reason, now(), cost_usd, turns, commit, run_id)
         with closing(self._connect()) as db, db:
             db.execute(sql, values)
+
+    def set_agent_pid(self, run_id: int, pid: int) -> None:
+        with closing(self._connect()) as db, db:
+            db.execute("UPDATE runs SET agent_pid = ? WHERE run_id = ?", (pid, run_id))
+
+    def running_agent_pids(self) -> list[int]:
+        """The agents of runs still marked running: at start-up, left by a dead runner."""
+        sql = "SELECT agent_pid FROM runs WHERE status = 'running' AND agent_pid IS NOT NULL"
+        with closing(self._connect()) as db:
+            return [row["agent_pid"] for row in db.execute(sql).fetchall()]
 
     def running(self) -> dict[str, Any] | None:
         return self._one("SELECT * FROM runs WHERE status = 'running' ORDER BY run_id LIMIT 1")

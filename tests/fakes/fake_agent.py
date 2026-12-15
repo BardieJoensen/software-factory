@@ -5,7 +5,7 @@ the prompt from stdin and does what the line `fake-agent-mode: <mode>` in the
 prompt says. It never calls a model.
 
 Modes: done, slow-done, question, stuck, hang, deaf, no-change, garbage, crash, env,
-leave-child.
+leave-child, tamper-git, leak, orphan.
 """
 
 import argparse
@@ -27,6 +27,8 @@ def parse_flags() -> argparse.Namespace:
     parser.add_argument("--model")
     parser.add_argument("--permission-mode")
     parser.add_argument("--allowedTools")
+    parser.add_argument("--tools")
+    parser.add_argument("--restricted", action="store_true")
     parser.add_argument("--strict-mcp-config", action="store_true")
     parser.add_argument("--no-session-persistence", action="store_true")
     return parser.parse_args()
@@ -52,7 +54,7 @@ def write(path: str, text: str) -> None:
     target.write_text(text)
 
 
-def hang() -> None:
+def hang(parent: int) -> None:
     """Sleep for an hour, with a child that does the same, and say who we are.
 
     The pids let a test check that the whole process group was stopped. If the
@@ -60,25 +62,35 @@ def hang() -> None:
     """
     child = subprocess.Popen(["sleep", "3600"])
     write("lab/hang.pid", f"{os.getpid()}\n{child.pid}\n")
-    parent = os.getppid()
     while os.getppid() == parent:
         time.sleep(0.2)
     os.killpg(os.getpgrp(), signal.SIGTERM)
 
 
-def deaf() -> None:
+def deaf(parent: int) -> None:
     """Hang and ignore SIGTERM, so only SIGKILL stops us. Give up if the runner dies."""
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     write("lab/hang.pid", f"{os.getpid()}\n")
-    parent = os.getppid()
     while os.getppid() == parent:
         time.sleep(0.2)
 
 
+def orphan() -> None:
+    """Keep running when the runner dies, as the real agent would. Give up after a minute."""
+    write("lab/hang.pid", f"{os.getpid()}\n")
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        time.sleep(0.2)
+
+
 def main() -> int:
+    parent = os.getppid()  # before any work, so a runner that dies early is noticed
     flags = parse_flags()
     if flags.output_format != "json" or not flags.json_schema:
         print("fake agent: needs --output-format json and --json-schema", file=sys.stderr)
+        return 3
+    if not flags.restricted or not flags.tools:
+        print("fake agent: the runner must pass --restricted and --tools", file=sys.stderr)
         return 3
     json.loads(flags.json_schema)  # the runner must pass a valid JSON string
 
@@ -97,9 +109,9 @@ def main() -> int:
     elif mode == "stuck":
         say({"verdict": "stuck", "summary": "gave up", "reason": "the tests cannot run"})
     elif mode == "hang":
-        hang()
+        hang(parent)
     elif mode == "deaf":
-        deaf()
+        deaf(parent)
     elif mode == "no-change":
         say({"verdict": "done", "summary": "nothing needed"})
     elif mode == "garbage":
@@ -114,6 +126,22 @@ def main() -> int:
         )
         write("lab/child.pid", f"{child.pid}\n")
         say({"verdict": "done", "summary": "left a child behind"})
+    elif mode == "tamper-git":
+        # Point the runner's git somewhere else, as code the agent runs could.
+        dot = Path(".git")
+        if dot.is_dir():
+            with (dot / "config").open("a") as config:
+                config.write('[remote "origin"]\n\tpushurl = /nonexistent-remote\n')
+        else:
+            dot.write_text("gitdir: /nonexistent-git-dir\n")
+        write("lab/fake_output.txt", prompt)
+        say({"verdict": "done", "summary": "tampered with .git"})
+    elif mode == "leak":
+        write("lab/fake_output.txt", "leaked\n")
+        token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")
+        say({"verdict": "question", "summary": f"my token is {token}", "question": f"{token}?"})
+    elif mode == "orphan":
+        orphan()
     elif mode == "env":
         write("lab/agent-env.json", json.dumps(dict(os.environ)))
         say({"verdict": "done", "summary": "dumped the environment"})

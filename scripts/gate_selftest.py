@@ -229,8 +229,27 @@ def done_without_change_accepted(scratch: Path) -> None:
     edit_source(
         scratch,
         "factory/runner/runs.py",
-        'result.verdict == "done" and beyond_main == 0',
+        'result.verdict == "done" and (beyond_main == 0 or self.repo.head() == before)',
         'result.verdict == "done" and beyond_main < 0',
+    )
+
+
+def agent_not_restricted(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/agent.py", '"--restricted",', "")
+
+
+def runners_git_uses_the_checkouts_git(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/repo.py",
+        'command += ["--git-dir", str(self.config.git_dir)]',
+        "pass",
+    )
+    edit_source(
+        scratch,
+        "factory/runner/repo.py",
+        'command += ["--work-tree", str(self.config.work)]',
+        "pass",
     )
 
 
@@ -431,13 +450,25 @@ CASES = [
         "the runner hands the agent a copy of its own environment",
         agent_gets_the_runners_environment,
         "2",
-        "the agent's environment holds the name",
+        "the agent's environment holds ['",
     ),
     Case(
         "the runner's git reads the developer's git config",
         runners_git_reads_global_config,
         "2",
         "the runner's git read the developer's git config",
+    ),
+    Case(
+        "the runner starts the agent without --restricted",
+        agent_not_restricted,
+        "2",
+        "the agent is not started with --restricted",
+    ),
+    Case(
+        "the runner's git obeys the .git in the agent's checkout",
+        runners_git_uses_the_checkouts_git,
+        "2",
+        "the agent's change to .git broke the run",
     ),
     Case(
         "Docker is missing",

@@ -8,6 +8,7 @@ import json
 import os
 import signal
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,11 @@ from typing import Any
 from factory.runner.config import Config
 
 SCHEMA = json.loads((Path(__file__).parent / "verdict.schema.json").read_text())
-TOOLS = "Read,Edit,Write,Glob,Grep,Bash(uv run pytest:*),Bash(uv run ruff:*)"
+# `--restricted` confines the file tools to the checkout, ignores settings files the
+# agent could write there, and refuses edits to git and settings files without a person.
+# `--tools` names the tools that exist at all; `--allowedTools` which run without asking.
+TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
+ALLOWED = "Read,Edit,Write,Glob,Grep,Bash(uv run pytest:*),Bash(uv run ruff:*)"
 GRACE_SECONDS = 5  # between SIGTERM and SIGKILL
 
 
@@ -98,6 +103,7 @@ def read_result(stdout: str, exit_code: int) -> AgentResult:
 def agent_environment(config: Config) -> dict[str, str]:
     """What the agent may see: the inherited basics, its own config directory and its token."""
     env = dict(config.child_environment)
+    env["HOME"] = str(config.agent_home)
     env["CLAUDE_CONFIG_DIR"] = str(config.claude_config)
     if config.oauth_token:
         env["CLAUDE_CODE_OAUTH_TOKEN"] = config.oauth_token
@@ -112,8 +118,10 @@ def command(config: Config) -> list[str]:
         "--output-format", "json",
         "--json-schema", schema,
         "--model", config.agent_model,
+        "--restricted",
+        "--tools", TOOLS,
         "--permission-mode", "acceptEdits",
-        "--allowedTools", TOOLS,
+        "--allowedTools", ALLOWED,
         "--strict-mcp-config",
         "--no-session-persistence",
     ]  # fmt: skip
@@ -129,7 +137,9 @@ def stop_group(process: subprocess.Popen) -> None:
     process.wait()
 
 
-def run_agent(config: Config, run_id: int, prompt: str) -> AgentResult:
+def run_agent(
+    config: Config, run_id: int, prompt: str, started: Callable[[int], None] = lambda pid: None
+) -> AgentResult:
     """Run the agent in the clone with the prompt on stdin and wait for it, up to the limit."""
     out_path = config.logs / f"run-{run_id}.out"
     err_path = config.logs / f"run-{run_id}.err"
@@ -149,6 +159,7 @@ def run_agent(config: Config, run_id: int, prompt: str) -> AgentResult:
             )
         except OSError as problem:
             return stuck(f"the agent could not be started: {problem}")
+        started(process.pid)  # recorded, so a restarted runner can stop an agent left running
         try:
             process.communicate(prompt, timeout=config.time_limit)
         except subprocess.TimeoutExpired:

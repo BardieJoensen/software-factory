@@ -5,7 +5,8 @@
 | `spec-template.md` | The fixed template every specification follows. n8n fills it in. |
 | `refine-v1.system.md` | The system prompt of the AI step in the `refine` workflow. |
 | `refine-v1.user.md` | The user message: the rough task, the previous version and the developer's comments. |
-| `agent-task-v1.md` | The coding agent's prompt: the approved specification, the owner's comments, and the rules of the factory (task, context, constraints, done, how to end). The runner fills it in. |
+| `agent-task-v2.md` | The coding agent's prompt, in use: v1 plus the verdict's JSON fields, the specification and comments between markers, and that the branch may hold earlier work and the comments may answer the agent's question (D048). |
+| `agent-task-v1.md` | The first version of the coding agent's prompt: the approved specification, the owner's comments, and the rules of the factory (task, context, constraints, done, how to end). The runner fills it in. |
 | `embed.py` | Writes the three files into `factory/n8n/refine.json` and renders them in Python for the tests and the evaluation. |
 | `eval/rough-tasks.json` | The rough tasks the prompt is measured on. |
 | `eval/results/` | The answers of each model, written by `scripts/eval-prompt.sh`. |

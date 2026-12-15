@@ -6,6 +6,7 @@ through the environment of the one subprocess, by way of a credential helper.
 
 import contextlib
 import os
+import shutil
 import signal
 import subprocess
 from dataclasses import dataclass
@@ -59,6 +60,12 @@ class Repo:
     def git(self, *args: str, network: bool = False, check: bool = True) -> Result:
         # Hooks are switched off: the agent could have written one into the clone.
         command = ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
+        command += ["-c", "core.fsmonitor=false"]
+        if args[0] != "clone":
+            # The git directory lives outside the checkout and is named on every call, so
+            # nothing the agent writes into the checkout (a `.git` file, a config) is obeyed.
+            command += ["--git-dir", str(self.config.git_dir)]
+            command += ["--work-tree", str(self.config.work)]
         # The developer's own git config is not read: it can hold a credential helper
         # with their broad token (`gh auth git-credential`) or rewrite the remote's URL.
         env = {
@@ -100,6 +107,9 @@ class Repo:
     def out(self, *args: str) -> str:
         return self.git(*args).stdout.strip()
 
+    def head(self) -> str:
+        return self.out("rev-parse", "HEAD")
+
     def has_ref(self, ref: str) -> bool:
         return self.git("rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
 
@@ -109,8 +119,12 @@ class Repo:
 
     def prepare(self, branch: str) -> None:
         """Put the clone on `branch`: the remote's copy if there is one, else a new one off main."""
-        if not (self.config.work / ".git").exists():
-            self.git("clone", self.config.remote, str(self.config.work), network=True)
+        if not self.config.git_dir.exists():
+            shutil.rmtree(self.config.work, ignore_errors=True)
+            separate = f"--separate-git-dir={self.config.git_dir}"
+            self.git("clone", separate, self.config.remote, str(self.config.work), network=True)
+        # Put back the pointer to the git directory, in case the agent changed it.
+        (self.config.work / ".git").write_text(f"gitdir: {self.config.git_dir}\n")
         self.git("fetch", "origin", "--prune", network=True)
         self.git("reset", "--hard")
         self.git("clean", "-fd")  # not -x: the ignored .venv stays

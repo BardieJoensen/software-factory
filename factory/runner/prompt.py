@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "prompts" / "agent-task-v1.md"
+TEMPLATE = Path(__file__).resolve().parents[1] / "prompts" / "agent-task-v2.md"
 
 
 def render_prompt(issue: int, title: str, spec: str, comments: list[dict[str, str]]) -> str:
