@@ -136,6 +136,8 @@ def test_bad_input_is_a_400(start_runner: StartRunner) -> None:
         {**good, "comments": "no"},
         {**good, "comments": [{"author": OWNER}]},
         {k: v for k, v in good.items() if k != "author"},
+        # Larger than SQLite's integer: a 400, not a crash.
+        {**good, "issue": 10**30},
     ]
     for body in bad:
         answer = runner.post(5, body=body)
@@ -147,6 +149,8 @@ def test_bad_input_is_a_400(start_runner: StartRunner) -> None:
         timeout=5,
     )
     assert notjson.status_code == 400, "a body that is not JSON was not refused with 400"
+    huge = runner.get(f"/results/{10**30}")
+    assert huge.status_code == 404, f"a huge issue number in the path answered {huge.status_code}"
     assert runner.get("/results/5").status_code == 404, "bad input created a run"
 
 
@@ -313,3 +317,16 @@ def test_the_runners_git_ignores_the_developers_git_config(
     run = runner.run_task(1, "done")
 
     assert run["status"] == "done", f"the runner's git read the developer's git config: {run}"
+
+
+def test_what_the_agent_leaves_running_is_stopped(start_runner: StartRunner) -> None:
+    runner = start_runner()
+
+    run = runner.run_task(9, "leave-child")
+
+    assert run["status"] == "done", f"the run did not end done: {run}"
+    child = int((runner.home / "work/lab/child.pid").read_text())
+    deadline = time.monotonic() + 5
+    while not gone(child) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert gone(child), "a process the agent left behind is still running after the run"

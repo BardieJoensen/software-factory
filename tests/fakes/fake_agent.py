@@ -4,7 +4,8 @@ Run as `python tests/fakes/fake_agent.py <the flags the runner passes>`. It read
 the prompt from stdin and does what the line `fake-agent-mode: <mode>` in the
 prompt says. It never calls a model.
 
-Modes: done, slow-done, question, stuck, hang, deaf, no-change, garbage, crash, env.
+Modes: done, slow-done, question, stuck, hang, deaf, no-change, garbage, crash, env,
+leave-child.
 """
 
 import argparse
@@ -106,6 +107,13 @@ def main() -> int:
     elif mode == "crash":
         print("fake agent crashed", file=sys.stderr)
         return 1
+    elif mode == "leave-child":
+        # Finish normally, but leave a process behind in our group.
+        child = subprocess.Popen(
+            ["sleep", "3600"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        write("lab/child.pid", f"{child.pid}\n")
+        say({"verdict": "done", "summary": "left a child behind"})
     elif mode == "env":
         write("lab/agent-env.json", json.dumps(dict(os.environ)))
         say({"verdict": "done", "summary": "dumped the environment"})

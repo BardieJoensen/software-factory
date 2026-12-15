@@ -35,6 +35,7 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - every run is stored with start, end, outcome, cost and turns, and survives a restart; a run cut off by a restart becomes stuck → tier 2 `test_every_run_is_stored_and_survives_a_restart`, `test_a_run_left_running_by_a_killed_runner_becomes_stuck`
   - the agent gets no secret and no stranger's comment; the runner's git never uses the developer's git config → tier 2 `test_the_agent_gets_no_secrets`, `test_a_strangers_comment_never_reaches_the_agent`, `test_the_runners_git_ignores_the_developers_git_config`
   - the runner refuses to start without its settings or with an env file others can read → tier 2 `test_the_runner_refuses_to_start_without_its_settings`, `tests/runner/test_runner_script.py`
+  - a stalled git command, a process the agent leaves behind and a huge issue number cannot keep a run `running` → tier 2 `tests/runner/test_repo.py`, `test_what_the_agent_leaves_running_is_stopped`, `test_bad_input_is_a_400`
   - the self-test rejects the six runner defects in `docs/GATE.md`
   - live: the real agent, run once by hand through the runner, returns a schema-valid verdict with cost and turns
 - [ ] S05 — basic B, the loop closes: the factory opens the pull request, posts the agent's question, and starts again when the developer answers

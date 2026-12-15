@@ -1,6 +1,8 @@
 """One task at a time: start a run in a background thread and keep its record."""
 
+import sys
 import threading
+import time
 from dataclasses import dataclass, replace
 
 from factory.runner.agent import AgentResult, run_agent, stuck
@@ -45,7 +47,11 @@ class Runs:
             if running is not None:
                 raise Busy(running["issue"])
             run_id = self.store.start_run(task.issue, task.branch, task.title)
-        threading.Thread(target=self.execute, args=(run_id, task), daemon=True).start()
+        try:
+            threading.Thread(target=self.execute, args=(run_id, task), daemon=True).start()
+        except RuntimeError as problem:
+            self.store.finish_run(run_id, "stuck", reason=f"the run could not start: {problem}")
+            raise
         return run_id
 
     def execute(self, run_id: int, task: Task) -> None:
@@ -55,16 +61,23 @@ class Runs:
             result, commit = stuck(str(problem)), None
         except Exception as problem:  # whatever happens, the run must not stay "running"
             result, commit = stuck(f"the runner failed: {type(problem).__name__}: {problem}"), None
-        self.store.finish_run(
-            run_id,
-            result.verdict,
-            summary=result.summary,
-            question=result.question,
-            reason=result.reason,
-            cost_usd=result.cost_usd,
-            turns=result.turns,
-            commit=commit,
-        )
+        record = {
+            "summary": result.summary,
+            "question": result.question,
+            "reason": result.reason,
+            "cost_usd": result.cost_usd,
+            "turns": result.turns,
+            "commit": commit,
+        }
+        # A run left "running" would block the factory until a restart. Try twice.
+        for attempt in (1, 2):
+            try:
+                self.store.finish_run(run_id, result.verdict, **record)
+                return
+            except Exception as problem:
+                print(f"runner: could not record run {run_id} ({problem})", file=sys.stderr)
+                if attempt == 1:
+                    time.sleep(2)
 
     def work(self, run_id: int, task: Task) -> tuple[AgentResult, str | None]:
         self.repo.prepare(task.branch)

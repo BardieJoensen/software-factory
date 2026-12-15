@@ -4,7 +4,11 @@ Every call is an argv list, never a shell. The GitHub token reaches git only
 through the environment of the one subprocess, by way of a credential helper.
 """
 
+import contextlib
+import os
+import signal
 import subprocess
+from dataclasses import dataclass
 
 from factory.runner.config import Config
 
@@ -26,13 +30,33 @@ class GitError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class Result:
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+def subcommand(args: tuple[str, ...]) -> str:
+    """The git command's name, after any `-c name=value` pairs."""
+    rest = list(args)
+    while rest[:1] == ["-c"]:
+        rest = rest[2:]
+    return rest[0] if rest else "?"
+
+
+def error_message(args: tuple[str, ...], stderr: str, token: str | None) -> str:
+    """What a failed git command said, with the token masked before anything is cut."""
+    if token:
+        stderr = stderr.replace(token, "***")
+    return f"git {subcommand(args)} failed: {stderr.strip()[-300:]}"
+
+
 class Repo:
     def __init__(self, config: Config) -> None:
         self.config = config
 
-    def git(
-        self, *args: str, network: bool = False, check: bool = True
-    ) -> subprocess.CompletedProcess:
+    def git(self, *args: str, network: bool = False, check: bool = True) -> Result:
         # Hooks are switched off: the agent could have written one into the clone.
         command = ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
         # The developer's own git config is not read: it can hold a credential helper
@@ -42,23 +66,36 @@ class Repo:
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
+            # A transfer slower than 1 kB/s for a minute is given up.
+            "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+            "GIT_HTTP_LOW_SPEED_TIME": "60",
         }
         if network and self.config.github_token:
             command += ["-c", "credential.helper=", "-c", CREDENTIAL_HELPER]
             env["RUNNER_GITHUB_TOKEN"] = self.config.github_token
-        done = subprocess.run(
+        process = subprocess.Popen(
             command + list(args),
             cwd=self.config.work if self.config.work.exists() else self.config.home,
             env=env,
-            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
+            errors="replace",
+            start_new_session=True,  # so a stalled command and its helpers stop together
         )
-        if check and done.returncode != 0:
-            message = f"git {args[0]} failed: {done.stderr.strip()[-300:]}"
-            if self.config.github_token:
-                message = message.replace(self.config.github_token, "***")
-            raise GitError(message)
-        return done
+        try:
+            stdout, stderr = process.communicate(timeout=self.config.git_timeout)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            raise GitError(
+                f"git {subcommand(args)} did not finish in {self.config.git_timeout} s"
+            ) from None
+        if check and process.returncode != 0:
+            raise GitError(error_message(args, stderr, self.config.github_token))
+        return Result(process.returncode, stdout, stderr)
 
     def out(self, *args: str) -> str:
         return self.git(*args).stdout.strip()

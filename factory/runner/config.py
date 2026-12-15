@@ -41,6 +41,7 @@ class Config:
     child_environment: dict[str, str]  # what a child process inherits
     host: str
     port: int
+    git_timeout: int = 120  # seconds any one git command may take; a stalled fetch ends here
 
     @property
     def work(self) -> Path:

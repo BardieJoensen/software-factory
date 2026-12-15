@@ -8,14 +8,16 @@ from flask import Flask, Response, jsonify, request
 from factory.runner.config import Config
 from factory.runner.runs import Busy, Runs, Task
 
+MAX_ISSUE = 2**31 - 1
+
 
 def check_task(body: Any) -> str | None:
     """Why the request body is not a task, or None if it is."""
     if not isinstance(body, dict):
         return "the body must be a JSON object"
     issue = body.get("issue")
-    if not isinstance(issue, int) or isinstance(issue, bool) or issue < 1:
-        return "issue must be a whole number above 0"
+    if not isinstance(issue, int) or isinstance(issue, bool) or not 1 <= issue <= MAX_ISSUE:
+        return f"issue must be a whole number from 1 to {MAX_ISSUE}"
     for name in ("title", "author", "spec"):
         if not isinstance(body.get(name), str) or not body[name].strip():
             return f"{name} must be a non-empty string"
@@ -71,7 +73,7 @@ def create_app(config: Config) -> Flask:
 
     @app.get("/results/<int:issue>")
     def result(issue: int) -> tuple[Response, int]:
-        run = runs.store.latest(issue)
+        run = runs.store.latest(issue) if issue <= MAX_ISSUE else None
         if run is None:
             return jsonify({"error": "no run for this issue"}), 404
         return jsonify(run), 200

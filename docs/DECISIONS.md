@@ -156,3 +156,7 @@ Fixed: a pull request closed without a merge ended its task from any state, so a
 Not acted on:
 - A closed issue of the owner's with any label gets `Done`, replacing labels such as `bug` (D018). Kept: every issue in this repository is a factory task.
 - `start-task` and `track-prs` are separate executions that can overlap. Kept: their writes touch different states, and a task is taken only after a read that shows nothing `Building`.
+
+## D047 — 2026-12-15 — First review of S04: the run never stays `running` [auto]
+Fixed, each with a test: a git command has a time limit (120 s, and a transfer slower than 1 kB/s for a minute is given up), runs in its own process group and is killed with it, so a stalled fetch or push cannot keep the factory busy until a restart; recording a run's end is tried twice, and a run whose thread cannot start is marked stuck; whatever the agent leaves running in its process group is killed when it ends, and the agent's stdin and output replace characters they cannot encode; an issue number beyond SQLite's integer is a 400 (or a 404 on `GET /results/<issue>`), not a 500; a git error is masked for the token before it is cut, and names the git command after any `-c` pairs; the credential helper is tested with `git credential fill`.
+For S05, from the same review: `GET /results/<issue>` gives the latest run, so n8n sets `Building` only after the runner answered 202. Then a poll can never read the previous run of a task as the current one.

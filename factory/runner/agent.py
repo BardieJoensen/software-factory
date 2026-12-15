@@ -145,6 +145,7 @@ def run_agent(config: Config, run_id: int, prompt: str) -> AgentResult:
                 start_new_session=True,  # its own process group, so the limit can stop all of it
                 text=True,
                 encoding="utf-8",
+                errors="replace",
             )
         except OSError as problem:
             return stuck(f"the agent could not be started: {problem}")
@@ -153,4 +154,11 @@ def run_agent(config: Config, run_id: int, prompt: str) -> AgentResult:
         except subprocess.TimeoutExpired:
             stop_group(process)
             return stuck(f"the agent was stopped at the time limit of {config.time_limit} s")
+        except BaseException:
+            stop_group(process)
+            raise
+        # The agent has ended. Anything it left running in its group goes too, before
+        # the runner commits and the next run resets the clone under it.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
     return read_result(out_path.read_text(encoding="utf-8", errors="replace"), process.returncode)
