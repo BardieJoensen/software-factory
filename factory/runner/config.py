@@ -42,6 +42,7 @@ class Config:
     host: str
     port: int
     git_timeout: int = 120  # seconds any one git command may take; a stalled fetch ends here
+    check_limit: int = 900  # seconds each of the runner's checks (one gate tier) may take
 
     @property
     def work(self) -> Path:
@@ -88,4 +89,5 @@ class Config:
             child_environment=allowed_environment(environ),
             host=environ.get("RUNNER_HOST", "127.0.0.1"),
             port=_number(environ, "RUNNER_PORT", 8377),
+            check_limit=_number(environ, "RUNNER_CHECK_LIMIT", 900),
         )

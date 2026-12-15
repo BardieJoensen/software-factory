@@ -1,5 +1,6 @@
 """The runs table in SQLite. A row is written when a run starts and updated when it ends."""
 
+import json
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -21,9 +22,21 @@ CREATE TABLE IF NOT EXISTS runs (
     cost_usd REAL,
     turns INTEGER,
     commit_sha TEXT,
-    agent_pid INTEGER
+    agent_pid INTEGER,
+    checks_passed INTEGER,
+    checks_output TEXT,
+    flagged INTEGER,
+    flags TEXT
 )
 """
+# Columns added after the first version: a database from before gets them in Store.__init__.
+LATER_COLUMNS = {
+    "agent_pid": "INTEGER",
+    "checks_passed": "INTEGER",  # NULL when no checks ran, else 0 or 1
+    "checks_output": "TEXT",
+    "flagged": "INTEGER",  # 0 or 1
+    "flags": "TEXT",  # a JSON list of short strings
+}
 
 
 def now() -> str:
@@ -34,6 +47,13 @@ def as_run(row: sqlite3.Row) -> dict[str, Any]:
     run = dict(row)
     run["commit"] = run.pop("commit_sha")  # COMMIT is an SQL word, so the column has another name
     run.pop("agent_pid", None)  # the runner's own business
+    passed = run.pop("checks_passed")
+    run["checks"] = {
+        "passed": None if passed is None else bool(passed),
+        "output": run.pop("checks_output") or "",
+    }
+    run["flagged"] = bool(run["flagged"])
+    run["flags"] = json.loads(run["flags"] or "[]")
     return run
 
 
@@ -43,8 +63,9 @@ class Store:
         with closing(self._connect()) as db, db:
             db.execute(SCHEMA)
             columns = [row["name"] for row in db.execute("PRAGMA table_info(runs)")]
-            if "agent_pid" not in columns:  # a database from before the column existed
-                db.execute("ALTER TABLE runs ADD COLUMN agent_pid INTEGER")
+            for name, kind in LATER_COLUMNS.items():
+                if name not in columns:  # a database from before the column existed
+                    db.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
 
     def _connect(self) -> sqlite3.Connection:
         # One connection per call: the HTTP threads and the worker thread never share one.
@@ -73,10 +94,16 @@ class Store:
         cost_usd: float | None = None,
         turns: int | None = None,
         commit: str | None = None,
+        checks_passed: bool | None = None,
+        checks_output: str | None = None,
+        flags: list[str] | None = None,
     ) -> None:
         sql = """UPDATE runs SET status = ?, summary = ?, question = ?, reason = ?,
-                 ended_at = ?, cost_usd = ?, turns = ?, commit_sha = ? WHERE run_id = ?"""
-        values = (status, summary, question, reason, now(), cost_usd, turns, commit, run_id)
+                 ended_at = ?, cost_usd = ?, turns = ?, commit_sha = ?,
+                 checks_passed = ?, checks_output = ?, flagged = ?, flags = ? WHERE run_id = ?"""
+        passed = None if checks_passed is None else int(checks_passed)
+        values = (status, summary, question, reason, now(), cost_usd, turns, commit)
+        values += (passed, checks_output, int(bool(flags)), json.dumps(flags or []), run_id)
         with closing(self._connect()) as db, db:
             db.execute(sql, values)
 

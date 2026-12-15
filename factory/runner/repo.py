@@ -117,6 +117,15 @@ class Repo:
         """How many commits `branch` has that `base` lacks."""
         return int(self.out("rev-list", "--count", f"{base}..{branch}"))
 
+    def changed_files(self, branch: str) -> list[tuple[str, str]]:
+        """(status, path) for each file `branch` changed since it left main: A, M, D or T.
+
+        --no-renames: a rename shows as a delete and an add, so renaming a test away is seen.
+        """
+        diff = self.git("diff", "--name-status", "--no-renames", "-z", f"origin/main...{branch}")
+        names = diff.stdout.split("\0")[:-1]  # -z ends every name with a NUL
+        return list(zip(names[0::2], names[1::2], strict=True))
+
     def prepare(self, branch: str) -> None:
         """Put the clone on `branch`: the remote's copy if there is one, else a new one off main."""
         if not self.config.git_dir.exists():
