@@ -323,6 +323,19 @@ def done_without_change_accepted(scratch: Path) -> None:
     )
 
 
+def done_although_checks_failed(scratch: Path) -> None:
+    edit_source(scratch, "factory/runner/runs.py", "if not checks.passed:", "if False:")
+
+
+def change_to_existing_test_not_flagged(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/checks.py",
+        'elif is_test_file(path) and status != "A":',
+        "elif False:",
+    )
+
+
 def agent_not_restricted(scratch: Path) -> None:
     edit_source(scratch, "factory/runner/agent.py", '"--restricted",', "")
 
@@ -594,6 +607,18 @@ CASES = [
         runners_git_reads_global_config,
         "2",
         "the runner's git read the developer's git config",
+    ),
+    Case(
+        "the runner reports done although its checks failed",
+        done_although_checks_failed,
+        "2",
+        "a run whose checks failed was not reported stuck",
+    ),
+    Case(
+        "the runner does not flag a change to an existing test",
+        change_to_existing_test_not_flagged,
+        "2",
+        "a change to an existing test was not flagged",
     ),
     Case(
         "the runner starts the agent without --restricted",

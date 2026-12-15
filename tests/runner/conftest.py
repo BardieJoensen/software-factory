@@ -25,6 +25,7 @@ FAKE_AGENT = REPO / "tests" / "fakes" / "fake_agent.py"
 # environment they inherit, then set them on purpose where a test needs them.
 SECRET_NAMES = ["RUNNER_SECRET", "RUNNER_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]
 RUNNER_NAMES = ["FACTORY_OWNER", "RUNNER_REMOTE", "RUNNER_HOME", "RUNNER_TIME_LIMIT"]
+RUNNER_NAMES += ["RUNNER_CHECK_LIMIT"]
 RUNNER_NAMES += ["RUNNER_AGENT_BIN", "RUNNER_AGENT_MODEL", "CLAUDE_CODE_OAUTH_TOKEN"]
 RUNNER_NAMES += ["CLAUDE_CONFIG_DIR", "RUNNER_PORT", "RUNNER_HOST"]
 
@@ -44,14 +45,30 @@ def remote(tmp_path: Path) -> Path:
     return make_remote(tmp_path)
 
 
+# The seeded repository's gate. Tier 1 runs the lab's tests, tier 2 passes and writes down the
+# environment it was started with, anything else is a usage error (exit 2, like the real gate).
+GATE = """#!/bin/sh
+case "$1" in
+  1) exec "{python}" -m pytest -q lab ;;
+  2) exec "{python}" -c "import json, os; json.dump(dict(os.environ), open('gate-env.json','w'))" ;;
+  *) echo "usage: scripts/gate.sh [1|2|3]" >&2; exit 2 ;;
+esac
+"""
+
+
 def make_remote(tmp_path: Path) -> Path:
-    """A bare repository with `main` holding one commit: lab/README.md."""
+    """A bare repository with `main` holding a lab with one passing test and a small gate."""
     bare = tmp_path / "remote.git"
     git("init", "--bare", "-b", "main", str(bare))
     seed = tmp_path / "seed"
     (seed / "lab").mkdir(parents=True)
+    (seed / "scripts").mkdir()
     git("init", "-b", "main", cwd=seed)
     (seed / "lab" / "README.md").write_text("# lab\n")
+    (seed / "lab" / "test_seed.py").write_text("def test_seed() -> None:\n    assert True\n")
+    gate = seed / "scripts" / "gate.sh"
+    gate.write_text(GATE.replace("{python}", sys.executable))
+    gate.chmod(0o755)
     git("add", "-A", cwd=seed)
     git("commit", "-m", "seed", cwd=seed)
     git("push", str(bare), "main", cwd=seed)

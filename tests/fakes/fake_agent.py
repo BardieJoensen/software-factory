@@ -5,7 +5,8 @@ the prompt from stdin and does what the line `fake-agent-mode: <mode>` in the
 prompt says. It never calls a model.
 
 Modes: done, slow-done, question, stuck, hang, deaf, no-change, garbage, crash, env,
-leave-child, tamper-git, leak, orphan.
+leave-child, tamper-git, leak, orphan, and for the runner's own checks: failing-tests,
+edit-tests, edit-github, new-test, slow-gate, no-gate.
 """
 
 import argparse
@@ -83,6 +84,12 @@ def orphan() -> None:
         time.sleep(0.2)
 
 
+def done(summary: str) -> None:
+    """The agent's change is in the files; say done. Its own output file is not a test."""
+    write("lab/fake_output.txt", "fake output\n")
+    say({"verdict": "done", "summary": summary})
+
+
 def main() -> int:
     parent = os.getppid()  # before any work, so a runner that dies early is noticed
     flags = parse_flags()
@@ -147,6 +154,32 @@ def main() -> int:
     elif mode == "env":
         write("lab/agent-env.json", json.dumps(dict(os.environ)))
         say({"verdict": "done", "summary": "dumped the environment"})
+    elif mode == "failing-tests":
+        # The message holds the agent's token, as code that prints its environment would.
+        token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")
+        write(
+            "lab/test_fake_failing.py",
+            f'def test_fake_failing() -> None:\n    assert False, "fake failing test {token}"\n',
+        )
+        done("added a test that fails")
+    elif mode == "edit-tests":
+        with Path("lab/test_seed.py").open("a") as seed:
+            seed.write("\n\ndef test_seed_changed() -> None:\n    assert True\n")
+        done("changed the existing test")
+    elif mode == "edit-github":
+        write(".github/workflows/fake.yml", "name: fake\n")
+        done("added a workflow")
+    elif mode == "new-test":
+        write("lab/test_fake_new.py", "def test_fake_new() -> None:\n    assert True\n")
+        done("added a new test")
+    elif mode == "slow-gate":
+        # A gate that never ends, with a child, and the pids so a test can see both stopped.
+        gate = Path("scripts/gate.sh")
+        gate.write_text('#!/bin/sh\nsleep 3600 &\necho "$$ $!" > gate.pid\nwait\n')
+        done("changed the gate")
+    elif mode == "no-gate":
+        Path("scripts/gate.sh").unlink()
+        done("removed the gate")
     else:
         print(f"fake agent: unknown mode {mode}", file=sys.stderr)
         return 3

@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from factory.runner.agent import AgentResult, run_agent, stuck
+from factory.runner.checks import Checks, flags_for, run_checks
 from factory.runner.config import Config
 from factory.runner.prompt import render_prompt
 from factory.runner.repo import GitError, Repo
@@ -45,6 +46,16 @@ def stop_leftover_agent(pid: int | None, config: Config) -> None:
             os.killpg(pid, signal.SIGKILL)
 
 
+@dataclass(frozen=True)
+class Outcome:
+    """What one run came to: the verdict, the commit on the remote, the checks and the flags."""
+
+    result: AgentResult
+    commit: str | None = None
+    checks: Checks | None = None  # None when the runner ran no checks
+    flags: tuple[str, ...] = ()
+
+
 class Busy(Exception):
     def __init__(self, issue: int) -> None:
         self.issue = issue
@@ -78,40 +89,43 @@ class Runs:
             raise
         return run_id
 
+    def mask(self, text: str) -> str:
+        """`text` with every secret the runner knows replaced by ***."""
+        for secret in (self.config.secret, self.config.github_token, self.config.oauth_token):
+            if text and secret:
+                text = text.replace(secret, "***")
+        return text
+
     def masked(self, result: AgentResult) -> AgentResult:
         """The agent's own words with every secret the runner knows replaced by ***.
 
         The summary, question and reason end up in a public issue comment.
         """
-        secrets = [self.config.secret, self.config.github_token, self.config.oauth_token]
-
-        def mask(text: str | None) -> str | None:
-            for secret in secrets:
-                if text and secret:
-                    text = text.replace(secret, "***")
-            return text
-
         return replace(
             result,
-            summary=mask(result.summary) or "",
-            question=mask(result.question),
-            reason=mask(result.reason),
+            summary=self.mask(result.summary),
+            question=self.mask(result.question) if result.question else None,
+            reason=self.mask(result.reason) if result.reason else None,
         )
 
     def execute(self, run_id: int, task: Task) -> None:
         try:
-            result, commit = self.work(run_id, task)
+            outcome = self.work(run_id, task)
         except GitError as problem:
-            result, commit = stuck(str(problem)), None
+            outcome = Outcome(stuck(str(problem)))
         except Exception as problem:  # whatever happens, the run must not stay "running"
-            result, commit = stuck(f"the runner failed: {type(problem).__name__}: {problem}"), None
+            outcome = Outcome(stuck(f"the runner failed: {type(problem).__name__}: {problem}"))
+        result, checks = outcome.result, outcome.checks
         record = {
             "summary": result.summary,
             "question": result.question,
             "reason": result.reason,
             "cost_usd": result.cost_usd,
             "turns": result.turns,
-            "commit": commit,
+            "commit": outcome.commit,
+            "checks_passed": checks.passed if checks else None,
+            "checks_output": checks.output if checks else None,
+            "flags": list(outcome.flags),
         }
         # A run left "running" would block the factory until a restart. Try twice.
         for attempt in (1, 2):
@@ -123,7 +137,7 @@ class Runs:
                 if attempt == 1:
                     time.sleep(2)
 
-    def work(self, run_id: int, task: Task) -> tuple[AgentResult, str | None]:
+    def work(self, run_id: int, task: Task) -> Outcome:
         self.repo.prepare(task.branch)
         before = self.repo.head()
         prompt = render_prompt(task.issue, task.title, task.spec, task.comments)
@@ -132,14 +146,23 @@ class Runs:
         )
         result = self.masked(result)
         # Commit and push for every verdict: work in progress from a question survives.
+        # The checks run after that, on exactly the tree that was committed, so what they
+        # write into the clone (caches, test output) can never end up in the commit.
         try:
             commit, beyond_main = self.repo.finish(task.branch, task.title)
+            changes = self.repo.changed_files(task.branch) if beyond_main > 0 else []
         except GitError as problem:
-            return replace(result, verdict="stuck", reason=f"after the agent: {problem}"), None
+            return Outcome(replace(result, verdict="stuck", reason=f"after the agent: {problem}"))
+        flags = tuple(flags_for(changes))
         # A branch continued from an earlier run is ahead of main already: what counts
         # is whether this run added a commit.
         if result.verdict == "done" and (beyond_main == 0 or self.repo.head() == before):
-            return replace(
-                result, verdict="stuck", reason="the agent said done but changed nothing"
-            ), commit
-        return result, commit
+            reason = "the agent said done but changed nothing"
+            return Outcome(replace(result, verdict="stuck", reason=reason), commit, None, flags)
+        if result.verdict != "done":
+            return Outcome(result, commit, None, flags)
+        # The agent says done. The runner checks for itself.
+        checks = run_checks(self.config, run_id, self.mask)
+        if not checks.passed:
+            result = replace(result, verdict="stuck", reason=checks.failure)
+        return Outcome(result, commit, checks, flags)
