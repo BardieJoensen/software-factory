@@ -62,10 +62,11 @@ Cut line (D024): the working loop and its evidence come first. If S05 is not liv
   - a test inside the container: no GitHub token in the environment or on disk, not root, only the task's checkout is mounted
   - tier 2 passes with the fake agent run through the same container path
   - live: one lab task goes through in the container
-- [ ] S08 — metrics: the developer can see what the factory did, per task and in total
-  - tier 2: each run records first-run success, questions, stuck, flags, duration, cost and turns
-  - `factory-metrics` prints a table and writes the file the report uses; a unit test covers the totals
-  - optional and small: a push through ntfy when a task reaches `Waiting for you` or `Stuck`
+- [ ] S08 — metrics: the developer can see what the factory did, per task and in total — built 2026-12-15, the live numbers open (D056)
+  - the runner's record per run (status, start and end, cost, turns, checks, flags) gives per task: runs, first-run success, questions, stuck runs, runs the checks refused, flagged, last status, minutes, cost and turns → `tests/runner/test_metrics.py` `test_each_task_is_summed_over_its_runs`, `test_the_totals_add_up`
+  - `scripts/factory-metrics.sh [--out docs/METRICS.md]` prints the table and writes the file the report uses → `test_the_table_names_every_task_and_the_totals`, `test_the_command_reads_the_runners_store_and_writes_the_file`
+  - the self-test rejects a metric that counts a later success as a first-run success
+  - not built: the ntfy push (optional in the plan; the developer polls GitHub anyway)
 - [ ] S09 — DROPPED 2026-12-15 by the cut line (D024, D039): S05 was not live by Mon 14 Dec. AI review: each new pull request gets a review against the task's acceptance criteria as a comment
   - tier 3: a new pull request gets exactly one review comment, built from the issue's criteria and the diff
   - the review runs on a different model from the coding agent and never changes a label

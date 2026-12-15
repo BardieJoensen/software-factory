@@ -352,6 +352,15 @@ def checks_not_recorded(scratch: Path) -> None:
     edit_source(scratch, "factory/runner/checks.py", "started(process.pid)", "pass")
 
 
+def metrics_count_the_last_run_as_the_first(scratch: Path) -> None:
+    edit_source(
+        scratch,
+        "factory/runner/metrics.py",
+        'first_run_done=its[0]["status"] == "done"',
+        'first_run_done=its[-1]["status"] == "done"',
+    )
+
+
 def done_although_checks_failed(scratch: Path) -> None:
     edit_source(scratch, "factory/runner/runs.py", "if not checks.passed:", "if False:")
 
@@ -654,6 +663,12 @@ CASES = [
         done_although_checks_failed,
         "2",
         "a run whose checks failed was not reported stuck",
+    ),
+    Case(
+        "the metrics count a task done at a later run as done at the first",
+        metrics_count_the_last_run_as_the_first,
+        "2",
+        "first-run success is wrong",
     ),
     Case(
         "the runner runs only tier 1 of its checks",

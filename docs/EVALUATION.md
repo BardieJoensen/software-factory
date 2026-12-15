@@ -7,6 +7,8 @@ Every task that went through the live factory, filled in as it ends. The brief a
 
 ## What the numbers say
 
+The runner's record, summed per task: `scripts/factory-metrics.sh --out docs/METRICS.md`.
+
 Filled in after the fourth task: how many tasks ended `Done` on the first run, how many needed a question, a send-back or a retry, what a task cost, and where the specification or the agent fell short.
 
 ## The prompt of the AI step
