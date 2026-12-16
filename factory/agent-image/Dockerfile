@@ -3,7 +3,9 @@
 # Pinned by digest (the tag moves). To update: `docker pull python:3.13-slim-bookworm`, then
 # `docker image inspect --format '{{index .RepoDigests 0}}' python:3.13-slim-bookworm`.
 # The Python is the one `.python-version` pins: the closed network lets uv download none.
-FROM python@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+# Pulled from Amazon's public mirror of the official image: the same digest, so the same bytes,
+# without Docker Hub, which refused GitHub's machines on 2026-12-16 (D063).
+FROM public.ecr.aws/docker/library/python@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 
 # git: the gate lists files with it. curl: only to install Claude Code, removed again.
 RUN apt-get update \

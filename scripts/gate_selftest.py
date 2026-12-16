@@ -298,9 +298,10 @@ def refused_pull_request_fails(scratch: Path) -> None:
 
 def failing_lab_test(scratch: Path) -> None:
     tests = scratch / "lab" / "tests"
-    tests.mkdir(parents=True)
-    (scratch / "lab" / "__init__.py").write_text("")
-    (tests / "__init__.py").write_text("")
+    if not tests.exists():  # before the factory built the lab, there was no such folder
+        tests.mkdir(parents=True)
+        (scratch / "lab" / "__init__.py").write_text("")
+        (tests / "__init__.py").write_text("")
     (tests / "test_planted.py").write_text(
         "def test_planted() -> None:\n    assert False, 'the planted lab test failed'\n"
     )

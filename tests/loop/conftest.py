@@ -21,7 +21,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO / "factory" / "n8n"
-N8N_IMAGE = "n8nio/n8n:2.46.4"
+# From n8n's own registry, not Docker Hub: the same image, and one registry fewer to fail (D063).
+N8N_IMAGE = "docker.n8n.io/n8nio/n8n:2.46.4"
 OWNER = "BardieJoensen"
 GITHUB_CREDENTIAL = {"id": "factoryGithub001", "name": "GitHub (factory)"}
 OLLAMA_CREDENTIALS = [
