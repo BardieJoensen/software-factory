@@ -408,6 +408,21 @@ def test_done_without_a_change_on_a_continued_branch_is_stuck(start_runner: Star
     assert "changed nothing" in run["reason"]
 
 
+def test_done_without_a_change_after_a_stuck_run_delivers_the_work_already_there(
+    start_runner: StartRunner,
+) -> None:
+    """Found live (issue 9, 2026-12-16): a run wrote the work and ended stuck because it could
+    not run the tests; the retry found the work complete, changed nothing, and was refused."""
+    runner = start_runner()
+    first = runner.run_task(15, "stuck-work")
+    assert first["status"] == "stuck" and first["commit"], f"the stuck run kept no work: {first}"
+
+    run = runner.run_task(15, "no-change")
+
+    assert run["status"] == "done", f"work left by a stuck run was not delivered: {run}"
+    assert run["checks"]["passed"] is True, f"the delivered work was not checked: {run}"
+
+
 def test_a_restarted_runner_stops_the_agent_its_predecessor_left(
     start_runner: StartRunner,
 ) -> None:

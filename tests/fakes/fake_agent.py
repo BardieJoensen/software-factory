@@ -198,6 +198,9 @@ def main() -> int:
         say({"verdict": "question", "summary": "half done", "question": "Which format?"})
     elif mode == "stuck":
         say({"verdict": "stuck", "summary": "gave up", "reason": "the tests cannot run"})
+    elif mode == "stuck-work":  # the work is written, but the agent could not check it
+        write("lab/fake_output.txt", "finished, unchecked\n")
+        say({"verdict": "stuck", "summary": "wrote it", "reason": "the tests cannot run here"})
     elif mode == "hang":
         hang(parent)
     elif mode == "deaf":

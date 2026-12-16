@@ -123,6 +123,11 @@ class Store:
     def latest(self, issue: int) -> dict[str, Any] | None:
         return self._one("SELECT * FROM runs WHERE issue = ? ORDER BY run_id DESC LIMIT 1", issue)
 
+    def before(self, issue: int, run_id: int) -> dict[str, Any] | None:
+        """The issue's run before `run_id`, if it had one."""
+        sql = "SELECT * FROM runs WHERE issue = ? AND run_id < ? ORDER BY run_id DESC LIMIT 1"
+        return self._one(sql, issue, run_id)
+
     def recent(self, limit: int = 100) -> list[dict[str, Any]]:
         with closing(self._connect()) as db:
             rows = db.execute("SELECT * FROM runs ORDER BY run_id DESC LIMIT ?", (limit,))

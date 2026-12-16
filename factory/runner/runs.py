@@ -163,8 +163,13 @@ class Runs:
         # The agent chose the paths, and it holds a token: masked like its own words.
         flags = tuple(self.mask(flag) for flag in flags_for(changes))
         # A branch continued from an earlier run is ahead of main already: what counts
-        # is whether this run added a commit.
-        if result.verdict == "done" and (beyond_main == 0 or self.repo.head() == before):
+        # is whether this run added a commit. One exception: the run before ended stuck
+        # with work on the branch (it could not run the tests, say). That work was never
+        # delivered, so a retry that finds it complete may say done, and the checks decide.
+        earlier = self.store.before(task.issue, run_id)
+        undelivered = earlier is not None and earlier["status"] == "stuck"
+        nothing_new = self.repo.head() == before and not undelivered
+        if result.verdict == "done" and (beyond_main == 0 or nothing_new):
             reason = "the agent said done but changed nothing"
             return Outcome(replace(result, verdict="stuck", reason=reason), commit, None, flags)
         if result.verdict != "done":
