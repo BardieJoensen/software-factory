@@ -1,8 +1,9 @@
 # The coding agent's container: Python, uv, git and Claude Code, and nothing else.
 # The runner builds it (`docker build -t factory-agent`) when it is missing or this file changed.
-# Pinned by digest (the tag moves). To update: `docker pull python:3.12-slim-bookworm`, then
-# `docker image inspect --format '{{index .RepoDigests 0}}' python:3.12-slim-bookworm`.
-FROM python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+# Pinned by digest (the tag moves). To update: `docker pull python:3.13-slim-bookworm`, then
+# `docker image inspect --format '{{index .RepoDigests 0}}' python:3.13-slim-bookworm`.
+# The Python is the one `.python-version` pins: the closed network lets uv download none.
+FROM python@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 
 # git: the gate lists files with it. curl: only to install Claude Code, removed again.
 RUN apt-get update \

@@ -87,6 +87,8 @@ Not in the gate, run by hand and recorded:
 
 ## Known blind spots
 
+- The agent image's tag `factory-agent` is one per machine, shared by the tests and the live runner. A test that rebuilds it changes what the live runner starts next, and a planted defect in the Dockerfile is therefore not part of the self-test (D061). The image's Python is checked against `.python-version` by a test.
+
 - CI runs the gate on every push and pull request, and the self-test on main only (D060): a pull request that breaks the gate's power to fail, without breaking the gate, is caught after the merge, not before.
 
 - The live n8n is not the tested n8n: credentials, the schedule trigger, the hand import and the route from the n8n container to the runner (the laptop's firewall sits in between) are checked only by running a real task. Each slice that changes a workflow ends with one.

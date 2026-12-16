@@ -658,3 +658,14 @@ def test_docker_gets_the_clients_few_variables_and_none_of_the_runners_secrets(
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in seen, "docker's client was given the model token"
     assert seen["DOCKER_HOST"] == "unix:///nowhere.sock", "docker's client lost DOCKER_HOST"
     assert "PATH" in seen and "HOME" in seen, "docker's client lost PATH or HOME"
+
+
+def test_the_image_has_the_python_the_project_pins() -> None:
+    """Found by the first live task in container mode (2026-12-16): the image had Python 3.12,
+    the project pins 3.13 in `.python-version`, and the closed network (rightly) lets uv download
+    nothing, so `uv run` could not start and the agent ended stuck."""
+    repo = Path(__file__).resolve().parents[2]
+    pinned = (repo / ".python-version").read_text().strip()
+    code = "import sys; print('.'.join(map(str, sys.version_info[:2])))"
+    have = container.docker("run", "--rm", container.IMAGE, "python3", "-c", code).stdout.strip()
+    assert have == pinned, f"the image has Python {have}, the project pins {pinned}"
