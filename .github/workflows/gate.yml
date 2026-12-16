@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,11 +12,38 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
+      - name: Build the agent image (Docker Hub sometimes refuses the first pull)
+        run: |
+          for attempt in 1 2 3; do
+            docker build -q factory/agent-image && exit 0
+            sleep 20
+          done
+          exit 1
       - name: Gate, all tiers
         run: scripts/gate.sh
+
+  # The self-test plants every known-bad input and runs the gate on each: about two hours.
+  # Too slow for a pull request, so it runs on main only, and only for the newest commit.
+  selftest:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    concurrency:
+      group: selftest
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Build the agent image (Docker Hub sometimes refuses the first pull)
+        run: |
+          for attempt in 1 2 3; do
+            docker build -q factory/agent-image && exit 0
+            sleep 20
+          done
+          exit 1
       - name: The gate rejects known-bad inputs
         run: scripts/gate-selftest.sh

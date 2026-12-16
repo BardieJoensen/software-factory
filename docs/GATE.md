@@ -87,6 +87,8 @@ Not in the gate, run by hand and recorded:
 
 ## Known blind spots
 
+- CI runs the gate on every push and pull request, and the self-test on main only (D060): a pull request that breaks the gate's power to fail, without breaking the gate, is caught after the merge, not before.
+
 - The live n8n is not the tested n8n: credentials, the schedule trigger, the hand import and the route from the n8n container to the runner (the laptop's firewall sits in between) are checked only by running a real task. Each slice that changes a workflow ends with one.
 - The live n8n runs the `latest` image, the gate a pinned one. They are the same version today (2.46.4). Before each hand import, compare `docker exec n8n n8n --version` with the pin in `tests/loop/conftest.py`.
 - The fake GitHub answers the way this project expects GitHub to answer. A wrong expectation passes the gate and fails live. Real tasks catch it.

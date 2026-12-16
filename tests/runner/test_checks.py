@@ -148,7 +148,7 @@ def test_a_restarted_runner_stops_the_checks_its_predecessor_left(
     assert not gone(shell), "the gate died with the runner; the test proves nothing"
 
     runner.start()
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 30  # CI's machine needed more than 5 s once (2026-12-16)
     while not (gone(shell) and gone(child)) and time.monotonic() < deadline:
         time.sleep(0.1)
     assert gone(shell) and gone(child), "the checks left by a dead runner still run after a restart"
