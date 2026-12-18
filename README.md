@@ -54,7 +54,7 @@ stateDiagram-v2
 | The prompt of the AI step | `factory/prompts/refine-v1.system.md` and `refine-v1.user.md`, measured on 13 rough tasks in `factory/prompts/eval/` |
 | The coding agent's prompt | `factory/prompts/agent-task-v2.md`, with its verdict schema in `factory/runner/verdict.schema.json` |
 | The architecture | the diagrams above; the reasons in `docs/BLUEPRINT.md` and `docs/DECISIONS.md` |
-| The tasks run through the factory | `docs/EVALUATION.md`: every task with its issue, pull request and outcome |
+| The tasks run through the factory | Six, on 16 December 2026: issues #1, #3, #4, #5, #6 and #9, with pull requests #2, #7, #8, #10, #11 and #12. `docs/EVALUATION.md` has every task with its issue, pull request and outcome, and `docs/METRICS.md` the runner's numbers |
 
 ## How it is checked
 

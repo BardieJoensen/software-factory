@@ -336,7 +336,7 @@ def done_without_change_accepted(scratch: Path) -> None:
     edit_source(
         scratch,
         "factory/runner/runs.py",
-        'result.verdict == "done" and (beyond_main == 0 or self.repo.head() == before)',
+        'result.verdict == "done" and (beyond_main == 0 or nothing_new)',
         'result.verdict == "done" and beyond_main < 0',
     )
 
